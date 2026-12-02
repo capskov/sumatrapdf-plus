@@ -1,5 +1,7 @@
 # Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.2
 
+> **最新接手任务（V1.0.3 候选）**：[NEXT-AGENT-V1.0.3.md](NEXT-AGENT-V1.0.3.md)。在千问 V1.0.2 的 7c3c35181 基础上，GPT 已提交外部文件冲突/恢复另存防覆盖、DPI 启动去重、漫画专用模式核心移除、复杂矢量样本生成器。当前 HEAD 未重新 Windows 编译或测试。先按新任务最小安全回归，再重点实施启动优化、物理模块裁剪和三版本性能比较；旧报告只作历史证据。
+
 > **当前权威交接（2026-12-02 V1.0.2 候选）**：HEAD `d93b9ac1a`（已 push）。在 GPT 补丁 `dcdd9b47b`
 > 之上完成本轮修复：文件别名覆盖保护（`path::IsSameFileIdentity`）、列表模式不加载历史预览 PNG、
 > 外部修改自动重载未保存编辑确认 guard、order_rollback_fail 注入、启动分段计时（StartupTraceMark）、
