@@ -2,6 +2,8 @@
 
 更新日期：2026-12-02。此文件是接手入口，与 [DEVELOPMENT.md](DEVELOPMENT.md)（已批准需求、验收规范）及 [ui-reference.svg](ui-reference.svg)（已批准 GUI 概念设计）配套使用。用户已确认方案，不再重新讨论设计方向。
 
+**实施时必须同时阅读 [IMPLEMENTATION-GUIDE.md](IMPLEMENTATION-GUIDE.md)**：具体源码入口、GUI 实现、页面事务与撤销、线程安全、性能路径及构建测试方法。
+
 ## 1. 仓库、基线及真实状态
 
 - 工作仓库：capskov/sumatrapdf-plus，工作分支：cap-engineering。
