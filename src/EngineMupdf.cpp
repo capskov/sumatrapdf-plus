@@ -14705,7 +14705,7 @@ bool EngineMupdfCanEditPdfToc(EngineBase* engine) {
         return false;
     }
     ScopedCritSec scope(&e->docLock);
-    return pdf_has_permission(e->Ctx(), e->pdfdoc, FZ_PERMISSION_EDIT) != 0;
+    return !e->pageEditRecoveryRequired && pdf_has_permission(e->Ctx(), e->pdfdoc, FZ_PERMISSION_EDIT) != 0;
 }
 
 bool EngineMupdfCanEditToc(EngineBase* engine) {
@@ -16934,6 +16934,10 @@ bool EngineMupdfSaveSearchablePdf(EngineBase* engine, const char* destPath, char
         }
         return false;
     }
+    if (epdf->pageEditRecoveryRequired) {
+        if (errOut) *errOut = str::Dup("Page edit recovery required. Save a separate recovery copy and reopen it before OCR.");
+        return false;
+    }
     const char* srcPath = engine->FilePath();
     if (str::IsEmpty(srcPath) || !file::Exists(srcPath)) {
         if (errOut) {
@@ -18097,8 +18101,9 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
     }
     fz_catch(ctx) {
         // The document is already committed; a cache rebuild failure must not
-        // pretend the edit did not happen.
+        // pretend the edit did not happen. Require recovery before more edits.
         fz_report_error(ctx);
+        MarkPageEditRecoveryRequired(e, "ApplyPageEdit cache refresh");
     }
     return true;
 }
@@ -18211,6 +18216,7 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
+            MarkPageEditRecoveryRequired(e, "EngineMupdfEditPageOrder cache refresh");
         }
     }
     if (before) FreePageEdit(ctx, before);
@@ -18219,12 +18225,12 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
 
 bool EngineMupdfCanUndoPageOrder(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
-    return e && !e->pageOrderUndo.IsEmpty();
+    return e && !e->pageEditRecoveryRequired && !e->pageOrderUndo.IsEmpty();
 }
 
 bool EngineMupdfCanRedoPageEdit(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
-    return e && !e->pageOrderRedo.IsEmpty();
+    return e && !e->pageEditRecoveryRequired && !e->pageOrderRedo.IsEmpty();
 }
 
 bool EngineMupdfPageEditRecoveryRequired(EngineBase* engine) {
@@ -18267,13 +18273,13 @@ static bool UndoOrRedoPageEdit(EngineMupdf* e, bool undo) {
 
 bool EngineMupdfUndoPageOrder(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
-    if (!e || !e->pdfdoc || e->pageOrderUndo.IsEmpty()) return false;
+    if (!e || !e->pdfdoc || e->pageEditRecoveryRequired || e->pageOrderUndo.IsEmpty()) return false;
     return UndoOrRedoPageEdit(e, true);
 }
 
 bool EngineMupdfRedoPageEdit(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
-    if (!e || !e->pdfdoc || e->pageOrderRedo.IsEmpty()) return false;
+    if (!e || !e->pdfdoc || e->pageEditRecoveryRequired || e->pageOrderRedo.IsEmpty()) return false;
     return UndoOrRedoPageEdit(e, false);
 }
 
@@ -18439,6 +18445,7 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
+            MarkPageEditRecoveryRequired(e, "EngineMupdfReplacePages cache refresh");
         }
     }
     FreePageEdit(ctx, before);
@@ -18542,6 +18549,7 @@ bool EngineMupdfRotatePages(EngineBase* engine, const Vec<int>& pages, int delta
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
+        MarkPageEditRecoveryRequired(e, "EngineMupdfRotatePages cache refresh");
     }
     return true;
 }
@@ -18628,6 +18636,7 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
+        MarkPageEditRecoveryRequired(e, "EngineMupdfInsertBlankPages cache refresh");
     }
     return true;
 }
