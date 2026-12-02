@@ -160,6 +160,8 @@ struct MainWindow {
     HWND hwndToolbarFind = nullptr;
     Vec<int> toolbarOverflow;
     bool toolbarLayoutBusy = false;
+    // UI-thread guard shared by the main and thumbnail page-edit workers.
+    bool pageEditInProgress = false;
     int toolbarDpi = 96;
     int toolbarMetricsDpi = 96;
     Size toolbarBasePadding;
