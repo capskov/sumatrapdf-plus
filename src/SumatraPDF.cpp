@@ -8094,15 +8094,9 @@ void SaveSearchablePdfAs(MainWindow* win, bool extractTocWhenDone) {
     OcrSaveSearchablePdfAfterOcr(win, srcPath, doExtract);
 }
 
-static void ClearFileReadOnlyAttr(const char* path) {
-    DWORD attrs = file::GetAttributes(path);
-    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
-        file::SetAttributes(path, attrs & ~FILE_ATTRIBUTE_READONLY);
-    }
-}
-
-// Close-then-replace: dest may still be briefly locked (AV, OneDrive). Cross-volume
-// moves need MOVEFILE_COPY_ALLOWED. Never leave the user on %TEMP%\smpXXXX.tmp.
+// Close-then-replace: dest may still be briefly locked (AV, OneDrive).
+// Only replace by a same-volume rename; cross-volume recovery can be saved
+// separately, never at the cost of an unsafe copy over the original.
 static bool TryReplaceFileWithTemp(const char* dest, const char* tmp) {
     if (str::IsEmpty(dest) || str::IsEmpty(tmp) || !file::Exists(tmp)) {
         return false;
@@ -8309,7 +8303,12 @@ bool SwitchCurrentTabToSavedFile(MainWindow* win, const char* destPath, const ch
                     str::Free(picked);
                     continue;
                 }
-                if (!file::Copy(picked, replaceFromTemp, false)) {
+                AutoFreeStr stagedCopy(str::Dup(MakeUniqueFilePathTemp(str::JoinTemp(picked, ".sumatra-tmp"))));
+                bool copied = stagedCopy && file::Copy(stagedCopy, replaceFromTemp, false) &&
+                              MoveFileExW(ToWStrTemp(stagedCopy), ToWStrTemp(picked),
+                                          MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+                if (!copied) {
+                    if (stagedCopy) file::Delete(stagedCopy);
                     TempStr err = GetLastErrorStrTemp();
                     TempStr msg = err && err[0] ? str::FormatTemp("%s\n\n%s", _TRA("Failed to save a file"), err)
                                                 : (TempStr)_TRA("Failed to save a file");
