@@ -168,7 +168,12 @@ bool PageEditCanRedo(MainWindow* win) {
 
 Vec<int> PageEditSelectedOrCurrent(MainWindow* win, int pageNo) {
     Vec<int> pages;
-    if (win && win->hwndSidebarThumbs) {
+    // An explicit canvas page must win over a stale sidebar selection.
+    if (pageNo > 0) {
+        pages.Append(pageNo);
+        return pages;
+    }
+    if (win && win->hwndSidebarThumbs && IsWindowVisible(win->hwndSidebarThumbs)) {
         pages = SidebarThumbsSelectedPages(win);
     }
     if (pages.IsEmpty()) {
@@ -316,7 +321,8 @@ static void PageEditWorker(PageEditJob* job) {
             source.Free();
             if (!imported.size()) break;
             gRenderCache->WaitForRenderingComplete(job->dm);
-            job->ok = EngineMupdfEditPageOrder(engine, job->order, imported, job->at);
+            job->ok = EngineMupdfEditPageOrder(engine, job->order, imported, job->at, &job->sourcePages);
+            imported.Free();
             break;
         }
         case PageEditActReplace: {
@@ -343,7 +349,8 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     engine->AddRef();
     job->owner = win->hwndFrame;
     job->win = win;
-    job->gotoPage = limitValue(job->gotoPage, 1, engine->PageCount());
+    // Insertions may deliberately select the first page beyond the old end.
+    job->gotoPage = std::max(1, job->gotoPage);
 
     AbortFinding(win, true, true, true);
     SendMessageW(win->hwndFrame, WM_COMMAND, CmdStopReadAloud, 0);
@@ -418,7 +425,7 @@ void PageEditInsert(MainWindow* win, int at, const char* path, Vec<int> sourcePa
     job->at = limitValue(at, 0, win->ctrl->PageCount());
     job->sourcePages = sourcePages;
     for (int p = 1; p <= win->ctrl->PageCount(); p++) job->order.Append(p);
-    job->gotoPage = job->at + sourcePages[0];
+    job->gotoPage = job->at + 1;
     StartPageEditJob(job, win);
 }
 
@@ -733,6 +740,6 @@ void PageEditShowReplaceDialog(MainWindow* win, int pageNo) {
         ShowPagesFromFileDialog(win, 1, targets);
         return;
     }
-    Vec<int> targets = PageEditSelectedOrCurrent(win, win && win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+    Vec<int> targets = PageEditSelectedOrCurrent(win, 0);
     ShowPagesFromFileDialog(win, 1, targets);
 }
