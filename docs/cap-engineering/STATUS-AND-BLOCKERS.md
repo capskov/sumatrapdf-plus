@@ -2,7 +2,7 @@
 
 快照时间：2026-12-02
 分支：`cap-engineering`
-快照提交：`e23bf4d4c`（本文档提交前的分支 HEAD）
+快照提交：`22abec1b2`（本文档所在提交）
 发布标签：`v1.0-engineering`（指向 `73dc474af`）
 
 本文档回答三个问题：**现在到底完成了什么、哪些还不能声称完成、下一步按什么顺序做**。它不替代 [DEVELOPMENT.md](DEVELOPMENT.md) 的需求基线，也不替代 [HANDOFF.md](HANDOFF.md) 的操作交接。
