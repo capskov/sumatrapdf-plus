@@ -272,7 +272,7 @@ static void PageEditReportFailure(PageEditJob* job) {
         }
     }
     if (EngineMupdfPageEditRecoveryRequired(job->engine)) {
-        msg = "页面编辑失败且无法完整回滚。原文件已被锁定为不可覆盖；请另存为新文件并重新打开检查。";
+        msg = "页面编辑或缓存刷新异常。已禁止继续页面编辑及覆盖原文件；请另存为新文件并重新打开检查。";
     }
     MessageBoxWarning(job->win->hwndFrame, msg, _TRA("Pages"));
 }
@@ -295,6 +295,14 @@ static void PageEditFinished(PageEditJob* job) {
     logfa("PageEditFinished: action=%d ok=%d tab=%p current=%p dm=%p\n", (int)job->action, (int)job->ok,
           (void*)tab, (void*)job->win->CurrentTab(), (void*)job->dm);
     job->dm->pauseRendering = job->paused;
+    if (EngineMupdfPageEditRecoveryRequired(job->engine)) {
+        // The document may have committed but its cached page indices may be
+        // invalid. Do not refresh or resume rendering from that stale state.
+        job->dm->pauseRendering = true;
+        PageEditReportFailure(job);
+        ToolbarUpdateStateForWindow(job->win, false);
+        return;
+    }
     if (tab != job->win->CurrentTab()) {
         if (job->ok && job->action != PageEditActCopy && job->action != PageEditActCut) {
             gRenderCache->FreeForDisplayModel(job->dm);
