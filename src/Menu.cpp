@@ -2413,7 +2413,10 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
         if (win->CurrentTab() != tab || win->AsFixed() != dm) {
             return;
         }
-        int page = pageNoUnderCursor > 0 ? pageNoUnderCursor : (win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+        // Canvas commands must not edit an unrelated page when the pointer is
+        // in the gutter or outside a page. Toolbar commands remain available.
+        if (pageNoUnderCursor <= 0 || win->pageEditInProgress) return;
+        int page = pageNoUnderCursor;
         switch (cmdId) {
             case CmdPdfDeletePages:
                 ShowPdfDeletePageDialog(win, page);
