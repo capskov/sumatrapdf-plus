@@ -403,8 +403,9 @@ bool IsSameFileIdentity(const char* path1, const char* path2) {
             determined = true;
         }
     }
-    CloseHandle(h1);
-    CloseHandle(h2);
+    // CloseHandle(INVALID_HANDLE_VALUE) raises a debugger exception.
+    if (h1 != INVALID_HANDLE_VALUE) CloseHandle(h1);
+    if (h2 != INVALID_HANDLE_VALUE) CloseHandle(h2);
     if (determined) {
         return isSame;
     }
