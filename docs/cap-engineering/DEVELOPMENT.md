@@ -2,6 +2,8 @@
 
 本文件是用户确认的开发基线。Codex 直接读取完整源码并自主实施，完成可复现构建、测试与提交，不需要逐项重复请求确认。
 
+**接手开发入口：[HANDOFF.md](HANDOFF.md)**。已有源码修改、当前状态、具体剩余任务和执行顺序见该文件；不要从零重复开发。
+
 ## 1. 项目定位与开源传承
 - 软件及仓库名称保持 SumatraPDF Plus。保留 Git 历史、原作者署名、GPL 和第三方许可证，明确注明上游 [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf) 与 [SumatraPDF Plus](https://github.com/dengxibo/sumatrapdf-plus)。其他借鉴成果逐项标注来源；账户权限允许时为实际借鉴项目加 Star。
 - main 保持跟踪上游，定制开发在 cap-engineering 分支；禁止强推或覆盖 main。
