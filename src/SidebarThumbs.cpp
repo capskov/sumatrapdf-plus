@@ -425,7 +425,8 @@ static void SidebarThumbDeliver(SidebarThumbJob* job) {
 }
 
 static void RenderOneThumb(SidebarThumbsWnd* t) {
-    if (t->rendering || t->busy || t->pendingAction) {
+    if (!IsWindowVisible(t->hwnd) || t->rendering || t->busy || t->pendingAction ||
+        (t->win && t->win->pageEditInProgress)) {
         return;
     }
     int pageNo = FirstMissingVisiblePage(t);
@@ -792,12 +793,30 @@ static void ThumbStartAction(SidebarThumbsWnd*, int, int = 0);
 static void ThumbEditFinished(ThumbEditJob* job) {
     AutoDelete cleanup(job);
     if (!IsMainWindowValid(job->win)) return;
-    if (job->ownerEnabled) EnableWindow(job->owner, TRUE);
+    job->win->pageEditInProgress = false;
+    if (job->ownerEnabled && IsWindow(job->owner)) EnableWindow(job->owner, TRUE);
     auto* t = IsWindow(job->hwnd) ? (SidebarThumbsWnd*)GetWindowLongPtrW(job->hwnd, GWLP_USERDATA) : nullptr;
-    if (!t || job->win->CurrentTab() != job->tab || job->tab->AsFixed() != job->dm) return;
-    t->busy = false;
+    if (t) {
+        t->busy = false;
+        EnableWindow(job->hwnd, TRUE);
+    }
+    WindowTab* tab = nullptr;
+    for (WindowTab* candidate : job->win->Tabs()) {
+        if (candidate == job->tab && candidate->AsFixed() == job->dm && candidate->GetEngine() == job->engine) {
+            tab = candidate;
+            break;
+        }
+    }
+    if (!tab) return;
     job->dm->pauseRendering = job->paused;
-    EnableWindow(job->hwnd, TRUE);
+    if (!t || job->win->CurrentTab() != tab) {
+        if (job->ok && job->action != ThumbCopy && job->action != ThumbCut && job->action != ThumbExtract) {
+            gRenderCache->FreeForDisplayModel(job->dm);
+            job->dm->RefreshPageStructure(job->page);
+            tab->askedToSaveAnnotations = false;
+        }
+        return;
+    }
     if (job->action == ThumbCopy || job->action == ThumbCut) {
         job->ok = job->ok && WritePageClipboard(job->hwnd, job->clipboard);
         if (job->ok && job->action == ThumbCut) {
@@ -845,7 +864,10 @@ static void ThumbEditWorker(ThumbEditJob* job) {
                 return;
             }
         }
-        gRenderCache->WaitForRenderingComplete(job->dm);
+        if (!gRenderCache->WaitForRenderingComplete(job->dm)) {
+            uitask::Post(MkFunc0<ThumbEditJob>(ThumbEditFinished, job), "ThumbEditFinished");
+            return;
+        }
         job->ok = job->action == ThumbUndo ? EngineMupdfUndoPageOrder(job->engine)
                                            : EngineMupdfEditPageOrder(job->engine, job->order, job->clipboard, job->at);
     }
@@ -853,7 +875,8 @@ static void ThumbEditWorker(ThumbEditJob* job) {
 }
 
 static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
-    if (action < ThumbCopy || action > ThumbExtract || t->busy || !t->win || !t->win->AsFixed()) return;
+    if (action < ThumbCopy || action > ThumbExtract || t->busy || !t->win || t->win->pageEditInProgress ||
+        !t->win->AsFixed()) return;
     WindowTab* tab = t->win->CurrentTab();
     EngineBase* engine = tab->GetEngine();
     if (!EngineMupdfCanEditPdfToc(engine)) return;
@@ -889,6 +912,8 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         AppMessageBoxW(t->hwnd, ToWStrTemp(str::FormatTemp(_TRA("Delete %d selected page(s)?"), t->selected.Size())),
                        _TRW("Delete pages"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
         return;
+    if (action != ThumbCopy && action != ThumbCut && action != ThumbExtract &&
+        !PageEditConfirmSignature(t->win)) return;
     HWND sourceHwnd = t->hwnd;
     MainWindow* sourceWin = t->win;
     AbortFinding(sourceWin, true, true, true);
@@ -978,6 +1003,7 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
     tab->selectedAnnotation = nullptr;
     ClearPdfMarkupOverlays(tab);
     t->win->DeleteToolTip();
+    t->win->pageEditInProgress = true;
     t->busy = true;
     t->generation++;
     job->paused = job->dm->pauseRendering;
