@@ -101,6 +101,7 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {TbIcon::None, 0, nullptr},
     {TbIcon::Trash, CmdPdfDeletePages, _TRN("Delete Pages From PDF")},
     {TbIcon::PageExtract, CmdPdfExtractPages, _TRN("Extract Pages From PDF")},
+    {TbIcon::Rotate180, CmdPdfRotatePages, _TRN("Manually Adjust Pages...")},
     {TbIcon::None, 0, nullptr},
     {TbIcon::None, PageInfoId, nullptr}, // text box for page number + show current page / no of pages
     {TbIcon::None, 0, nullptr},
