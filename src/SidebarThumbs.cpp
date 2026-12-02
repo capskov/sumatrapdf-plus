@@ -269,7 +269,7 @@ static void StoreThumb(SidebarThumbsWnd* t, int pageNo, RenderedBitmap* bmp) {
             return;
         }
     }
-    if (t->slots.Size() > 80) {
+    if (t->slots.Size() >= 80) {
         delete t->slots.at(0).bmp;
         t->slots.RemoveAt(0);
     }
@@ -405,11 +405,11 @@ static void SidebarThumbDeliver(SidebarThumbJob* job) {
         return;
     }
     t->rendering = false;
-    ApplyRenderThemePostColors(job->engine, job->bmp, job->pageNo, job->zoom, &job->box,
-                               job->hasProfile ? &job->profile : nullptr);
     WindowTab* tab = t->win->CurrentTab();
-    if (job->bmp && job->themeHash == t->themeHash && job->generation == t->generation && tab &&
-        tab->GetEngine() == job->engine) {
+    if (IsWindowVisible(t->hwnd) && !t->win->pageEditInProgress && job->bmp &&
+        job->themeHash == t->themeHash && job->generation == t->generation && tab && tab->GetEngine() == job->engine) {
+        ApplyRenderThemePostColors(job->engine, job->bmp, job->pageNo, job->zoom, &job->box,
+                                   job->hasProfile ? &job->profile : nullptr);
         StoreThumb(t, job->pageNo, job->bmp);
         job->bmp = nullptr;
         int idx = ShownIndexOf(t, job->pageNo);
@@ -419,7 +419,7 @@ static void SidebarThumbDeliver(SidebarThumbJob* job) {
             InvalidateRect(job->hwnd, &rc, FALSE);
         }
     }
-    if (FirstMissingVisiblePage(t) > 0) {
+    if (IsWindowVisible(t->hwnd) && !t->win->pageEditInProgress && FirstMissingVisiblePage(t) > 0) {
         SetTimer(t->hwnd, kThumbRenderTimerId, 1, nullptr);
     }
 }
@@ -458,8 +458,11 @@ static void RenderOneThumb(SidebarThumbsWnd* t) {
     if (zoom > 1.5f) {
         zoom = 1.5f;
     }
-    DarkModeProfile profile;
-    BuildViewDarkModeProfile(engine, &profile);
+    DarkModeProfile profile{};
+    if (engine->kind != kindEngineMupdf || !str::EqI(engine->defaultExt, ".pdf") ||
+        GetPdfDocumentColorMode() != PdfDocumentColorMode::Light) {
+        BuildViewDarkModeProfile(engine, &profile);
+    }
     t->themeHash = profile.hash;
 
     auto* job = new SidebarThumbJob();
