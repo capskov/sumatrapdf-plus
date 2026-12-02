@@ -1365,7 +1365,7 @@ static LRESULT CALLBACK PdfDeletePageDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPA
 static constexpr const WCHAR* kPdfDeletePageWinClassName = L"SUMATRA_PDF_DELETE_PAGE";
 static bool gPdfDeletePageWinClassRegistered = false;
 
-static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract) {
+static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialPage) {
     if (!win || !win->IsDocLoaded()) {
         return;
     }
@@ -1466,7 +1466,7 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract) {
     int totalW = totalSize.dx + DpiScale(hwnd, 4);
     int editX = labelX + labelW + DpiScale(hwnd, 8);
     int editW = x + w - editX - totalW - m.btnGap;
-    int currentPage = win->ctrl ? win->ctrl->CurrentPageNo() : 1;
+    int currentPage = (initialPage >= 1 && initialPage <= pageCount) ? initialPage : win->ctrl->CurrentPageNo();
     TempStr pagesStr = str::FormatTemp("%d", currentPage);
     dlg->hwndPagesEdit =
         CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, ToWStrTemp(pagesStr), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, editX,
@@ -1510,12 +1510,12 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract) {
     ShowWindow(hwnd, SW_SHOW);
 }
 
-void ShowPdfDeletePageDialog(MainWindow* win) {
-    ShowPdfPageRangeDialog(win, false);
+void ShowPdfDeletePageDialog(MainWindow* win, int initialPage) {
+    ShowPdfPageRangeDialog(win, false, initialPage);
 }
 
-void ShowPdfExtractPagesDialog(MainWindow* win) {
-    ShowPdfPageRangeDialog(win, true);
+void ShowPdfExtractPagesDialog(MainWindow* win, int initialPage) {
+    ShowPdfPageRangeDialog(win, true, initialPage);
 }
 
 // --- Rotate PDF pages dialog ---
