@@ -52,6 +52,7 @@
 #include "EbookAnnotations.h"
 #include "Accelerators.h"
 #include "ImageSaveCropResize.h"
+#include "PdfTools.h"
 #include "Menu.h"
 #include "ReadAloudHighlight.h"
 #include "MediaOverlayPlayer.h"
@@ -2337,6 +2338,20 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
     auto cmd = FindCustomCommand(cmdId);
     if (cmd && cmd->origId == CmdSelectionHandler) {
         HwndSendCommand(win->hwndFrame, cmd->id);
+        return;
+    }
+
+    // Page range actions start at the page under the pointer, rather than a
+    // different current page that may be visible in continuous mode.
+    if (cmdId == CmdPdfDeletePages || cmdId == CmdPdfExtractPages) {
+        if (win->CurrentTab() != tab || win->AsFixed() != dm) {
+            return;
+        }
+        if (cmdId == CmdPdfDeletePages) {
+            ShowPdfDeletePageDialog(win, pageNoUnderCursor);
+        } else {
+            ShowPdfExtractPagesDialog(win, pageNoUnderCursor);
+        }
         return;
     }
 
