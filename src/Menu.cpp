@@ -855,6 +855,14 @@ static MenuDef menuDefContext[] = {
         CmdPdfRotatePages,
     },
     {
+        _TRN("Delete Pages From PDF"),
+        CmdPdfDeletePages,
+    },
+    {
+        _TRN("Extract Pages From PDF"),
+        CmdPdfExtractPages,
+    },
+    {
         _TRN("Create Annotation From Selection"),
         (UINT_PTR)menuDefCreateAnnotFromSelection,
     },
