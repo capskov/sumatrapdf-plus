@@ -140,6 +140,8 @@ void ApplyRenderThemePostColors(EngineBase* engine, RenderedBitmap* bmp, int pag
     if (!bmp) {
         return;
     }
+    if (engine->kind == kindEngineMupdf && str::EqI(engine->defaultExt, ".pdf") &&
+        GetPdfDocumentColorMode() == PdfDocumentColorMode::Light) return;
     const DarkModeProfile* prof = profile;
     bool legacyPost = false;
     if (engine->kind == kindEngineDjVu && ThemeUsesDarkChrome() &&
@@ -1127,8 +1129,8 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
         bool renderOriginal = EnhanceFromOriginalPage(req.dm);
         // Default engineering view: original page colors on a light GUI. Do not
         // build a palette/hash per tile when no recoloring can be applied.
-        bool keepOriginalPage =
-            ThemeUsesOriginalPageColors() && GetPdfDocumentColorMode() == PdfDocumentColorMode::Light;
+        bool keepOriginalPage = engine->kind == kindEngineMupdf && str::EqI(engine->defaultExt, ".pdf") &&
+                                GetPdfDocumentColorMode() == PdfDocumentColorMode::Light;
         if (!renderOriginal && !keepOriginalPage) {
             BuildViewDarkModeProfile(engine, &darkProfile);
             if (darkProfile.mode != PageColorMode::Normal) {
@@ -1155,7 +1157,7 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
                 delete bmp;
                 continue;
             }
-            if (!renderOriginal) {
+            if (!renderOriginal && !keepOriginalPage) {
                 const DarkModeProfile* profile = args.darkProfile;
                 bool legacyPost = false;
                 if (engine->kind == kindEngineDjVu && ThemeUsesDarkChrome() &&
