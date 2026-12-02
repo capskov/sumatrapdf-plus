@@ -3161,6 +3161,7 @@ void ApplyTabReloadOnFocus(MainWindow* win, WindowTab* tab, bool autoRefresh) {
 }
 
 void ReloadDocument(MainWindow* win, bool autoRefresh) {
+    if (!win || win->pageEditInProgress) return;
     if (IsEditingFreeTextInPlace(win)) {
         EndFreeTextInPlaceEdit(true);
     }
@@ -7406,6 +7407,7 @@ void CloseTab(WindowTab* tab, bool quitIfLast) {
         return;
     }
     MainWindow* win = tab->win;
+    if (win->pageEditInProgress) return;
     bool closingCurrent = (tab == win->CurrentTab());
     logf("CloseTab: tab: 0x%p win: 0x%p, hwndFrame: 0x%x, quitIfLast: %d, dm: 0x%p\n", tab, win, win->hwndFrame,
          (int)quitIfLast, tab->AsFixed());
@@ -7522,7 +7524,7 @@ void CloseCurrentTab(MainWindow* win, bool quitIfLast) {
 }
 
 bool CanCloseWindow(MainWindow* win) {
-    if (!win) {
+    if (!win || win->pageEditInProgress) {
         return false;
     }
     // a plugin window should only be closed when its parent is destroyed
@@ -7623,7 +7625,7 @@ static void DetachTabDocControllerForAsyncDelete(WindowTab* tab, DocController**
    case it switches to empty window and disables the "File\Close"
    menu item. */
 void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
-    if (!win) {
+    if (!win || (win->pageEditInProgress && !forceClose)) {
         return;
     }
     // guard against reentrant CloseWindow calls triggered by Windows theme
@@ -12201,6 +12203,7 @@ static void TocItemToText(StrBuilder& s, TocItem* item, int level) {
 
 static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     int cmdId = LOWORD(wp);
+    if (win && win->pageEditInProgress) return 0;
     bool openAnnotationEdit = false;
 
     // Save-annotations prompt: only the toolbar moon may act on the frame.
