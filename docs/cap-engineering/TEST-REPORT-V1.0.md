@@ -68,9 +68,9 @@
 | 深色 GUI | 未实测 |
 | DPI 125/150/200% | 未实测 |
 
-截图：`build-logs/release-1900.png`、`release-ui.png`、`n3-800.png`、`afterreplace.png`、
-`afterundo.png`、`afterredo.png`、`afterdelete.png`、`afterdeleteundo.png`、`afterrotate.png`、
-`afterinsertblank.png`、`n3-800.png`。
+截图已随源码提交到 `docs/cap-engineering/evidence/`：`ui-wide-1900.png`、`ui-narrow-800.png`、
+`replace.png`、`replace-undo.png`、`replace-redo.png`、`delete.png`、`rotate.png`、`insert-blank.png`、
+`delete-rotate-state.png`。
 
 ## 5. 功能精简
 

@@ -4,6 +4,8 @@
 
 **实施时必须同时阅读 [IMPLEMENTATION-GUIDE.md](IMPLEMENTATION-GUIDE.md)**：具体源码入口、GUI 实现、页面事务与撤销、线程安全、性能路径及构建测试方法。
 
+**当前完成度、真实卡点、风险与下一步**：[STATUS-AND-BLOCKERS.md](STATUS-AND-BLOCKERS.md)。**下一任开发 Agent 交接提示词**：[AGENT-CONTINUATION-PROMPT.md](AGENT-CONTINUATION-PROMPT.md)。**交 GPT 的代码审核提示词**：[GPT-REVIEW-PROMPT.md](GPT-REVIEW-PROMPT.md)。**实际运行截图**：`evidence/`。
+
 ## 1. 仓库、基线及真实状态
 
 - 工作仓库：capskov/sumatrapdf-plus，工作分支：cap-engineering。
