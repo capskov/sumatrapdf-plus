@@ -245,10 +245,10 @@ static const char* themesTxt = R"(Themes [
     ]
     [
         Name = Light-White
-        TextColor = #000000
-        BackgroundColor = #f5f5f5
+        TextColor = #26313c
+        BackgroundColor = #e6e8ec
         ControlBackgroundColor = #ffffff
-        LinkColor = #0020a0
+        LinkColor = #245ba6
         ColorizeControls = false
     ]
     [
@@ -835,7 +835,7 @@ void ThemeSidebarColors(COLORREF& bg, COLORREF& text) {
         text = ThemeReadingTextColor();
         return;
     }
-    bg = ThemeControlBackgroundColor();
+    bg = GetResolvedThemeIndex() == kThemeIdxLightWhite ? RGB(248, 249, 251) : ThemeControlBackgroundColor();
     text = ThemeWindowTextColor();
 }
 
@@ -851,6 +851,13 @@ COLORREF ThemeSidebarBackgroundColor() {
 // AccentColor() darkens the line on light themes and lightens it on dark
 // themes, so each theme gets a subtle but findable boundary.
 COLORREF ThemeSidebarSeparatorColor(SidebarSeparatorState state) {
+    if (GetResolvedThemeIndex() == kThemeIdxLightWhite) {
+        switch (state) {
+            case SidebarSeparatorState::Normal: return RGB(215, 220, 227);
+            case SidebarSeparatorState::Hover: return RGB(165, 180, 201);
+            case SidebarSeparatorState::Active: return RGB(36, 91, 166);
+        }
+    }
     // Dracula: use the official "Current Line" palette color (#44475A) as the
     // resting splitter, brighter on hover/active. Keeps Dracula's identity and
     // stays visible against the #2F313F sidebar without imposing a neutral gray.
@@ -1032,6 +1039,9 @@ COLORREF ThemeInspectorHoverBackgroundColor() {
 }
 
 COLORREF ThemeInspectorSelectedBackgroundColor() {
+    if (GetResolvedThemeIndex() == kThemeIdxLightWhite) {
+        return RGB(219, 234, 254);
+    }
     COLORREF bg = ThemeUsesDarkChrome() ? ThemeWindowBackgroundColor() : ThemeWindowControlBackgroundColor();
     if (ThemeUsesBlackChrome()) {
         return AccentColor(bg, 0, 18);
@@ -1067,6 +1077,9 @@ COLORREF ThemeWindowLinkColor() {
 }
 
 COLORREF ThemeSelectionFrameColor() {
+    if (GetResolvedThemeIndex() == kThemeIdxLightWhite) {
+        return RGB(36, 91, 166);
+    }
     if (ThemeUsesDarkChrome()) {
         return ThemeWindowLinkColor();
     }
