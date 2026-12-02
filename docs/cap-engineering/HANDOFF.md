@@ -1,8 +1,17 @@
-# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.1
+# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.2
 
-> **最新接手任务（V1.0.2 候选）**：[NEXT-AGENT-V1.0.2.md](NEXT-AGENT-V1.0.2.md)。在 V1.0.1 的 bdfed474d 上，GPT 已提交启动/历史列表及 recovery-required 防护源码修复；当前 HEAD 未重新 Windows 编译或测试。旧版本报告是历史证据，新任务优先于旧交接。
+> **当前权威交接（2026-12-02 V1.0.2 候选）**：HEAD `d93b9ac1a`（已 push）。在 GPT 补丁 `dcdd9b47b`
+> 之上完成本轮修复：文件别名覆盖保护（`path::IsSameFileIdentity`）、列表模式不加载历史预览 PNG、
+> 外部修改自动重载未保存编辑确认 guard、order_rollback_fail 注入、启动分段计时（StartupTraceMark）、
+> 工具栏图标 SVG 缓存、内存诊断（MEMTRACE + fz_store_size）。Debug/Release 已编译，P0 recovery/回滚/
+> 别名/保存失败/真签名/生命周期/外部重载已实测，Release 编辑保存复核通过。候选包
+> `SumatraPDF-Plus-Engineering-V1.0.2-x64.zip`（SHA256 `44ECEFCB691799AD6D643F527E1B6071220041991B5A96E5602CB920ED0E77DA`）。
+> 先读 [TEST-REPORT-V1.0.2.md](TEST-REPORT-V1.0.2.md)、[PERFORMANCE-V1.0.2.md](PERFORMANCE-V1.0.2.md)、
+> [MODULE-REMOVAL-INVENTORY.md](MODULE-REMOVAL-INVENTORY.md)、[STATUS-AND-BLOCKERS.md](STATUS-AND-BLOCKERS.md)。
+> **模块物理删除仍未执行（清单已备）；复杂性能对比/DPI 矩阵/磁盘满测试未完成；不得声称已删净或全部验收通过。**
 
-> **最新接手入口（2026-12-02 V1.0.1）**：当前 HEAD `5eb4a675c`，在 GPT 审核 `253c717c4` 之上完成保存保护、回滚 recovery-required、取消关闭恢复窗口、Debug 故障注入。Debug/Release 已实际编译，P0 正常路径、只读/占用/签名、20 轮关闭、500 页性能、深色/会话恢复已实测。已推送并发布预发布版 <https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.1-engineering>。先读 [TEST-REPORT-V1.0.1.md](TEST-REPORT-V1.0.1.md)，再读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)。**模块物理删除仍未完成，不能声称已删净。**
+> **历史入口（V1.0.1）**：HEAD `5eb4a675c`，预发布 <https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.1-engineering>。
+> 证据 [TEST-REPORT-V1.0.1.md](TEST-REPORT-V1.0.1.md)、[GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)。旧报告是历史证据，V1.0.2 结论优先。
 
 更新日期：2026-12-02。此文件是接手入口，与 [DEVELOPMENT.md](DEVELOPMENT.md)（已批准需求、验收规范）及 [ui-reference.svg](ui-reference.svg)（已批准 GUI 概念设计）配套使用。用户已确认方案，不再重新讨论设计方向。
 
