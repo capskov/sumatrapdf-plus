@@ -1152,6 +1152,9 @@ void RebuildMenuBarForWindow(MainWindow* win) {
 }
 
 static bool ShouldSaveThumbnail(FileState* ds) {
+    // A text-only history needs no second PDF engine or preview bitmap.
+    if (!gGlobalPrefs || !gGlobalPrefs->showStartPage || !SettingsRememberOpenedFiles() ||
+        str::EqI(gGlobalPrefs->homePageViewMode, "list")) return false;
     // don't create thumbnails if we won't be needing them at all
     if (!HasPermission(Perm::SavePreferences)) {
         return false;
@@ -1254,8 +1257,13 @@ struct CreateThumbnailFromFileData {
 
 static void CreateThumbnailFromFileFinish(CreateThumbnailFromFileData* d) {
     if (d->bmp) {
-        FileState* fs = gFileHistory.FindByPath(d->filePath);
-        SetThumbnail(fs, d->bmp);
+        if (gGlobalPrefs && gGlobalPrefs->showStartPage && SettingsRememberOpenedFiles() &&
+            !str::EqI(gGlobalPrefs->homePageViewMode, "list")) {
+            FileState* fs = gFileHistory.FindByPath(d->filePath);
+            SetThumbnail(fs, d->bmp);
+        } else {
+            delete d->bmp;
+        }
     }
     delete d;
 }
