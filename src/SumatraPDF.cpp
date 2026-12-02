@@ -1872,7 +1872,12 @@ static bool DefaultSidebarForLoadedTab(WindowTab* tab, const char* path, bool sh
     if (!gGlobalPrefs->showToc || !tab->ctrl) {
         return false;
     }
-    // Editable PDFs can provide an empty tree so the user can extract a TOC.
+    // Engineering default: open PDFs with thumbnails, without building the TOC on this path.
+    // Explicit per-document sidebar choices are restored by LoadTabSidebarView.
+    if (kind == kindFilePDF) {
+        tab->sidebarView = (int)SidebarView::Thumbnails;
+        return true;
+    }
     TocTree* toc = tab->ctrl->GetToc();
     if (toc && toc->root && toc->root->child) {
         tab->sidebarView = (int)SidebarView::Bookmarks;
