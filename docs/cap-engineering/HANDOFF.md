@@ -1,6 +1,6 @@
 # Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.1
 
-> **最新接手入口（2026-12-02 V1.0.1）**：当前 HEAD `200f408cc`，在 GPT 审核 `253c717c4` 之上完成保存保护、回滚 recovery-required、取消关闭恢复窗口、Debug 故障注入。Debug/Release 已实际编译，P0 正常路径、只读/占用/签名、20 轮关闭、500 页性能、深色/会话恢复已实测。先读 [TEST-REPORT-V1.0.1.md](TEST-REPORT-V1.0.1.md)，再读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)。**模块物理删除仍未完成，不能声称已删净。**
+> **最新接手入口（2026-12-02 V1.0.1）**：当前 HEAD `5eb4a675c`，在 GPT 审核 `253c717c4` 之上完成保存保护、回滚 recovery-required、取消关闭恢复窗口、Debug 故障注入。Debug/Release 已实际编译，P0 正常路径、只读/占用/签名、20 轮关闭、500 页性能、深色/会话恢复已实测。已推送并发布预发布版 <https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.1-engineering>。先读 [TEST-REPORT-V1.0.1.md](TEST-REPORT-V1.0.1.md)，再读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)。**模块物理删除仍未完成，不能声称已删净。**
 
 更新日期：2026-12-02。此文件是接手入口，与 [DEVELOPMENT.md](DEVELOPMENT.md)（已批准需求、验收规范）及 [ui-reference.svg](ui-reference.svg)（已批准 GUI 概念设计）配套使用。用户已确认方案，不再重新讨论设计方向。
 
@@ -12,7 +12,7 @@
 
 - 工作仓库：capskov/sumatrapdf-plus，工作分支：cap-engineering。
 - main 基线及当前共同祖先：875cc81d585bdc152bd522ccba074b41c72e4915。
-- 当前交接 HEAD：`200f408cc`（GPT 审核 27 提交后的 `253c717c4` + 本轮安全修复）。
+- 当前交接 HEAD：`5eb4a675c`（`200f408cc` 源码修复 + 文档/证据）；发布标签 `v1.0.1-engineering`。
 - 已有实际源码修改，不是空项目，也不需要另建仓库、再 Fork 或重新设计 GUI。所有已知修改已进入该分支。
 - 2026-12-02 当前 HEAD 已在 Windows 本机完成 Debug/Release 构建（VS2022 v143 + Windows SDK 10.0.22621 + Bun + Rust）。测试证据见 `TEST-REPORT-V1.0.1.md`、`PERFORMANCE-V1.0.1.md`、`evidence-v1.0.1/`。
 - GitHub Issues 当前禁用（创建返回 410），因此开发任务、状态和交接以仓库 Markdown 为准；不要误报 Issue 已发布。

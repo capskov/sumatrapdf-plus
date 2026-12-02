@@ -9,6 +9,8 @@
 | 分支 | `cap-engineering` |
 | 接手提交 | `253c717c4`（GPT 27 个审核修复提交之后） |
 | 本轮源码提交 | `200f408cc` |
+| 文档/证据提交 | `5eb4a675c` |
+| 发布标签/Release | `v1.0.1-engineering`（预发布）<https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.1-engineering> |
 | Debug | `bun ./cmd/build.ts` 通过，0 警告 / 0 错误；`out/dbg64/SumatraPDF-Plus.exe`，55,177,216 字节 |
 | Release | `bun cmd/build-release.ts` 通过，1 个 `LNK4199` 延迟加载警告 / 0 错误；`out/rel64/SumatraPDF-Plus.exe`，32,157,696 字节 |
 | 构建环境 | VS2022 14.41、Windows SDK 10.0.22621、Bun 1.4.5、Windows x64 |
@@ -19,6 +21,8 @@ Release exe SHA256：
 ```text
 912E1A921B9C3A7DA5209C6D44A734151C4875EB4D242E36086538CB98985D65
 ```
+
+便携包：`dist/SumatraPDF-Plus-Engineering-V1.0.1-x64.zip`，39,149,915 字节，SHA256 `F971FE28786D7381967EC69433013CAC2F1303CBF8474F6BB68F3C7CA5324CE2`；已上传到上述 Release，GitHub 返回的资产 digest 与该值一致。
 
 构建注意：构建前需把 `C:\Users\cg524\.cargo\bin` 加入 PATH；Debug 链接前需结束仍在运行的 `SumatraPDF-Plus`，否则 `LNK1168`。本机未安装 `clang-format`，无法执行自动格式检查；修改按项目现有风格手工保持。
 
