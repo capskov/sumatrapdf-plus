@@ -575,6 +575,13 @@ static void PaintThumbs(SidebarThumbsWnd* t, HDC hdc) {
             continue;
         }
         int pageNo = t->shownPages[i];
+        bool selected = t->selected.Contains(pageNo) || (t->selected.IsEmpty() && pageNo == current);
+        if (selected) {
+            int inset = DpiScale(t->hwnd, 3);
+            RECT selectionRc{r.x - inset, r.y - inset, r.x + r.dx + inset, r.y + r.dy + inset};
+            AutoDeleteBrush selectionBrush(CreateSolidBrush(ThemeInspectorSelectedBackgroundColor()));
+            FillRect(hdc, &selectionRc, selectionBrush);
+        }
         RenderedBitmap* bmp = FindThumb(t, pageNo);
         // Use the page palette beneath thumbnails as well: a white backing
         // leaks through at the bitmap edges and while a thumbnail is loading.
@@ -586,8 +593,7 @@ static void PaintThumbs(SidebarThumbsWnd* t, HDC hdc) {
         if (bmp) {
             bmp->Blit(hdc, r);
         }
-        HPEN use =
-            (t->selected.Contains(pageNo) || (t->selected.IsEmpty() && pageNo == current)) ? (HPEN)penCur : (HPEN)pen;
+        HPEN use = selected ? (HPEN)penCur : (HPEN)pen;
         HGDIOBJ old = SelectObject(hdc, use);
         HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(HOLLOW_BRUSH));
         Rectangle(hdc, r.x, r.y, r.x + r.dx, r.y + r.dy);
