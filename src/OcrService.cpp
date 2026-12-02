@@ -2991,7 +2991,7 @@ static char* AllocOcrSaveTempPath(const char* destPath) {
 }
 
 bool OcrExportCachedTextPdf(EngineBase* engine, const char* destPath, char** error) {
-    if (EngineMupdfPageEditRecoveryRequired(engine)) {
+    if (EngineMupdfPageEditRecoveryRequired(engine) || EngineMupdfHasExternalSaveConflict(engine)) {
         if (error) *error = str::Dup("Save and reopen a separate recovery PDF before OCR export.");
         return false;
     }
@@ -3021,7 +3021,7 @@ static bool OcrWriteSearchablePdfToPath(EngineBase* engine, HWND hwnd, const cha
     if (!engine || str::IsEmpty(destPath)) {
         return false;
     }
-    if (EngineMupdfPageEditRecoveryRequired(engine)) {
+    if (EngineMupdfPageEditRecoveryRequired(engine) || EngineMupdfHasExternalSaveConflict(engine)) {
         if (hwnd && IsWindow(hwnd)) {
             ShowWarningNotification(hwnd, "请先另存并重新打开恢复 PDF，再执行 OCR 保存。", kNotif5SecsTimeOut);
         }
