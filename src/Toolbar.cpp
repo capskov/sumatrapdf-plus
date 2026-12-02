@@ -50,6 +50,7 @@ extern "C" {
 #include "SvgIcons.h"
 #include "SumatraConfig.h"
 #include "Theme.h"
+#include "SidebarThumbs.h"
 #include "OcrService.h"
 #include "PdfDarkMode.h"
 #include "DarkModeSubclass.h"
@@ -95,7 +96,11 @@ static void MoveToolbarChildIfChanged(HWND child, int x, int y, int dx, int dy, 
 
 static ToolbarButtonInfo gToolbarButtons[] = {
     {TbIcon::Open, CmdOpenFile, _TRN("Open")},
+    {TbIcon::Save, CmdSaveAnnotations, _TRN("Save changes to existing PDF")},
     {TbIcon::Print, CmdPrint, _TRN("Print")},
+    {TbIcon::None, 0, nullptr},
+    {TbIcon::Trash, CmdPdfDeletePages, _TRN("Delete Pages From PDF")},
+    {TbIcon::PageExtract, CmdPdfExtractPages, _TRN("Extract Pages From PDF")},
     {TbIcon::None, 0, nullptr},
     {TbIcon::None, PageInfoId, nullptr}, // text box for page number + show current page / no of pages
     {TbIcon::None, 0, nullptr},
@@ -104,7 +109,7 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {TbIcon::NavigateBack, CmdNavigateBack, _TRN("Navigate Back")},
     {TbIcon::NavigateForward, CmdNavigateForward, _TRN("Navigate Forward")},
     {TbIcon::None, 0, nullptr},
-    {TbIcon::Bookmark, CmdToggleBookmarks, _TRN("Show Sidebar")},
+    {TbIcon::HomeThumbnails, CmdToggleThumbnails, _TRN("Show &Thumbnails")},
     {TbIcon::LayoutContinuous, CmdZoomFitWidthAndContinuous, _TRN("Fit Width and Show Pages Continuously")},
     {TbIcon::LayoutSinglePage, CmdZoomFitPageAndSinglePage, _TRN("Fit a Single Page")},
     {TbIcon::LayoutFacing, CmdToggleSingleFacing, _TRN("Toggle Single/Double Page View")},
@@ -129,10 +134,7 @@ static ToolbarButtonInfo gToolbarButtons[] = {
     {TbIcon::None, 0, nullptr},
     {TbIcon::DisplayFilter, CmdDisplayFilter, _TRN("Enhance Display")},
     {TbIcon::ThemeMoon, CmdToggleLightDarkTheme, _TRN("Toggle &Light/Dark Theme")},
-    {TbIcon::DocColorFollowTheme, CmdSetPdfDocumentColorModeBlack,
-     _TRN("Document Color Mode: Match theme (use current theme colors)")},
-    {TbIcon::Ocr, CmdToggleAutoOcr, _TRN("Auto OCR")},
-    {TbIcon::Speak, CmdReadAloud, _TRN("Read Aloud")},
+    {TbIcon::Ocr, CmdOcrCurrentPage, _TRN("Recognize Current Page")},
     {TbIcon::Fullscreen, CmdToggleFullscreen, _TRN("Toggle Fullscreen (F11)")},
 };
 // unicode chars: https://www.compart.com/en/unicode/U+25BC
@@ -202,7 +204,7 @@ static int ToolbarOverflowPriority(int idx) {
     if (cmd == CmdZoomIn || cmd == CmdZoomOut || cmd == CmdZoomFitWidthAndContinuous ||
         cmd == CmdZoomFitPageAndSinglePage || cmd == CmdToggleSingleFacing)
         return 7;
-    if (cmd == CmdToggleBookmarks) return 8;
+    if (cmd == CmdToggleBookmarks || cmd == CmdToggleThumbnails) return 8;
     if (cmd == CmdGoToPrevPage || cmd == CmdGoToNextPage) return 9;
     if (cmd == PageInfoId) return 10;
     return 3;
@@ -668,6 +670,7 @@ static bool IsCmdAvailable(MainWindow* win, int cmdId) {
         case CmdRotateRight:
             return NeedsRotateUI(win);
         case CmdToggleBookmarks:
+        case CmdToggleThumbnails:
             return true;
         case CmdEbookFontSizeDecrease:
         case CmdEbookFontSizeIncrease:
@@ -735,6 +738,8 @@ static bool IsCmdEnabled(MainWindow* win, int cmdId) {
             return true;
         case CmdToggleBookmarks:
             return win->IsDocLoaded() && win->ctrl && win->ctrl->HasToc();
+        case CmdToggleThumbnails:
+            return SidebarViewAvailable(win, SidebarView::Thumbnails);
         case CmdToggleLightDarkTheme:
             return true;
         case CmdEbookFontSizeDecrease:
@@ -824,7 +829,7 @@ static TBBUTTON TbButtonFromButtonInfo(const ToolbarButtonInfo& bi, bool noTrans
     }
     if (bi.cmdId == CmdFindToggleMatchCase || bi.cmdId == CmdFindToggleMatchWholeWord ||
         bi.cmdId == CmdToggleDoubleClickWordLookup || bi.cmdId == CmdToggleLightDarkTheme ||
-        bi.cmdId == CmdToggleBookmarks || bi.cmdId == CmdZoomFitWidthAndContinuous ||
+        bi.cmdId == CmdToggleBookmarks || bi.cmdId == CmdToggleThumbnails || bi.cmdId == CmdZoomFitWidthAndContinuous ||
         bi.cmdId == CmdZoomFitPageAndSinglePage || bi.cmdId == CmdSetPdfDocumentColorModeAuto ||
         bi.cmdId == CmdSetPdfDocumentColorModeBlack || bi.cmdId == CmdSetPdfDocumentColorModeLight ||
         bi.cmdId == CmdToggleFullscreen || bi.cmdId == CmdDisplayFilter || bi.cmdId == CmdToggleSingleFacing) {
@@ -2219,7 +2224,10 @@ void UpdateToolbarState(MainWindow* win) {
             win->CurrentTab()->prevZoomVirtual = kInvalidZoom;
         }
     }
-    SetToolbarButtonCheckedState(win, CmdToggleBookmarks, win->tocVisible);
+    SetToolbarButtonCheckedState(win, CmdToggleBookmarks,
+                                 win->tocVisible && CurrentSidebarView(win) == SidebarView::Bookmarks);
+    SetToolbarButtonCheckedState(win, CmdToggleThumbnails,
+                                 win->tocVisible && CurrentSidebarView(win) == SidebarView::Thumbnails);
 }
 
 #if 0
