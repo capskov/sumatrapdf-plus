@@ -15534,7 +15534,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     bool ok = false;
     // Structural edits require a full rewrite. Never write that rewrite over
     // an existing file before a complete temporary output exists.
-    if (epdf->modifiedPages) {
+    if (epdf->modifiedPages || EngineMupdfHasExternalSaveConflict(engine)) {
         AutoFreeStr staged(DupPdfOverwriteSidecarPath(path));
         if (staged && PdfSaveDocumentToPath(ctx, epdf->pdfdoc, staged, &save_opts, &mupdfErr)) {
             if (MoveFileExW(ToWStrTemp(staged), ToWStrTemp(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
