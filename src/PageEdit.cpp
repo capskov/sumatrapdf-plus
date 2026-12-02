@@ -303,14 +303,17 @@ static void PageEditFinished(PageEditJob* job) {
                     msg = _TRA("The source PDF could not be read (it may be encrypted).");
                     break;
                 case kPageReplaceSizeMismatch:
-                    msg = _TRA("Target and source pages must have the same size and orientation.");
+                    msg = "目标页和来源页的尺寸、方向及坐标变换必须一致。";
                     break;
                 default:
-                    msg = _TRA("Replacing pages failed. The document was not changed.");
+                    msg = "替换失败。请检查页面状态；如有异常，请勿覆盖原文件。";
                     break;
             }
         }
         MessageBoxWarning(job->win->hwndFrame, msg, _TRA("Pages"));
+    }
+    if (!job->ok && job->win->hwndSidebarThumbs) {
+        InvalidateRect(job->win->hwndSidebarThumbs, nullptr, FALSE);
     }
     ToolbarUpdateStateForWindow(job->win, false);
 }
