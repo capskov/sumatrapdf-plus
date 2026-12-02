@@ -191,14 +191,9 @@ bool OcrEngineKindSupported(EngineBase* engine) {
 }
 
 bool OcrAutoEnabled(MainWindow* win) {
-    // Pure per-tab state read: the toolbar checked state and the auto-OCR
-    // scheduling gates must all observe the SAME source of truth, otherwise
-    // the toggle button looks dead (state written but never read).
-    if (!win) {
-        return false;
-    }
-    WindowTab* tab = win->CurrentTab();
-    return tab && tab->autoOcrOn;
+    // Engineering edition: even a legacy shortcut/config cannot enable auto OCR.
+    (void)win;
+    return false;
 }
 
 bool OcrPageLooksScanned(EngineBase* engine, int pageNo);
