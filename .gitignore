@@ -62,3 +62,6 @@ docs/md/.obsidian
 # local build logs and UI screenshots
 build-logs/
 
+# local portable packages (release assets are uploaded separately)
+/dist/
+
