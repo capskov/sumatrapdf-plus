@@ -812,6 +812,14 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     }
     if (!tab) return;
     job->dm->pauseRendering = job->paused;
+    if (EngineMupdfPageEditRecoveryRequired(job->engine)) {
+        job->dm->pauseRendering = true;
+        if (t) { ClearThumbSlots(t); t->generation++; }
+        MessageBoxWarning(job->win->hwndFrame,
+                          "页面编辑或缓存刷新异常。请另存为新文件并重新打开检查，不可覆盖原件。", _TRA("Pages"));
+        ToolbarUpdateStateForWindow(job->win, false);
+        return;
+    }
     if (!t || job->win->CurrentTab() != tab) {
         if (job->ok && job->action != ThumbCopy && job->action != ThumbCut && job->action != ThumbExtract) {
             gRenderCache->FreeForDisplayModel(job->dm);
