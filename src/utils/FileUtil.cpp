@@ -377,6 +377,42 @@ bool IsSame(const char* path1, const char* path2) {
     return npath1 && str::EqI(npath1, npath2);
 }
 
+// True file identity check for data-safety guards. Unlike IsSame() this does
+// not shortcut on differing base names, so 8.3 short-name aliases, subst
+// drives and hard links with a different name are recognized as the same
+// file. Only volume serial + file index identify a file; size/attributes are
+// deliberately not compared.
+bool IsSameFileIdentity(const char* path1, const char* path2) {
+    if (!path1 || !path2) {
+        return false;
+    }
+    if (str::EqI(path1, path2)) {
+        return true;
+    }
+    HANDLE h1 = CreateFileW(ToWStrTemp(path1), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    HANDLE h2 = CreateFileW(ToWStrTemp(path2), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    bool isSame = false;
+    bool determined = false;
+    if (h1 != INVALID_HANDLE_VALUE && h2 != INVALID_HANDLE_VALUE) {
+        BY_HANDLE_FILE_INFORMATION fi1{}, fi2{};
+        if (GetFileInformationByHandle(h1, &fi1) && GetFileInformationByHandle(h2, &fi2)) {
+            isSame = fi1.dwVolumeSerialNumber == fi2.dwVolumeSerialNumber && fi1.nFileIndexLow == fi2.nFileIndexLow &&
+                     fi1.nFileIndexHigh == fi2.nFileIndexHigh;
+            determined = true;
+        }
+    }
+    CloseHandle(h1);
+    CloseHandle(h2);
+    if (determined) {
+        return isSame;
+    }
+    char* npath1 = NormalizeTemp(path1);
+    char* npath2 = NormalizeTemp(path2);
+    return npath1 && str::EqI(npath1, npath2);
+}
+
 bool HasVariableDriveLetter(const char* path) {
     char root[] = R"(?:\)";
     root[0] = (char)toupper(path[0]);

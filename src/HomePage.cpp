@@ -2517,15 +2517,19 @@ static void DrawListItemRow(HWND hwnd, HDC hdc, const ThumbnailLayout& item, Str
     const Rect& thumbBox = item.rcListThumb;
     int thumbRadius = DpiScale(hwnd, 5);
     FillRoundedRect(hdc, thumbBox, thumbRadius, ThemeThumbnailBackgroundColor());
-    RenderedBitmap* thumbImg = LoadThumbnail(fs);
-    if (thumbImg) {
-        int savedDC = SaveDC(hdc);
-        HRGN clip = CreateRoundRectRgn(thumbBox.x, thumbBox.y, thumbBox.x + thumbBox.dx, thumbBox.y + thumbBox.dy,
-                                       thumbRadius, thumbRadius);
-        ExtSelectClipRgn(hdc, clip, RGN_AND);
-        thumbImg->Blit(hdc, CoverRectInRect(thumbImg->GetSize(), thumbBox));
-        RestoreDC(hdc, savedDC);
-        DeleteObject(clip);
+    // The text-list history must not load preview PNGs from disk or spin up
+    // preview rendering. Show only the generic file-type icon.
+    {
+        SHFILEINFOW sfi{};
+        DWORD flags = SHGFI_ICON | SHGFI_LARGEICON;
+        HIMAGELIST himl = (HIMAGELIST)SHGetFileInfoW(ToWStrTemp(fs->filePath), 0, &sfi, sizeof(sfi), flags);
+        if (himl && sfi.hIcon) {
+            int iconDx = std::min(thumbBox.dx, thumbBox.dy) * 2 / 3;
+            int x = thumbBox.x + (thumbBox.dx - iconDx) / 2;
+            int y = thumbBox.y + (thumbBox.dy - iconDx) / 2;
+            DrawIconEx(hdc, x, y, sfi.hIcon, iconDx, iconDx, 0, nullptr, DI_NORMAL);
+            DestroyIcon(sfi.hIcon);
+        }
     }
     AutoDeletePen thumbPen(CreatePen(PS_SOLID, 1, ThemeThumbnailBorderColor()));
     DrawRoundedRectBorder(hdc, thumbBox, thumbRadius, thumbPen);

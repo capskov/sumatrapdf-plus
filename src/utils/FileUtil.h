@@ -26,6 +26,7 @@ TempStr NormalizeTemp(const char* path);
 
 TempStr ShortPathTemp(const char* pathA);
 bool IsSame(const char* path1, const char* path2);
+bool IsSameFileIdentity(const char* path1, const char* path2);
 bool HasVariableDriveLetter(const char* path);
 bool IsOnFixedDrive(const char* path);
 bool IsOnNetworkDrive(const char* path);

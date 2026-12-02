@@ -63,7 +63,7 @@ InverseSearchCmdLine =
 
 ; when restoring session, delay loading of documents until their tab is selected
 ; (introduced in version 3.6)
-LazyLoading = false
+LazyLoading = true
 
 ; background color of the non-document windows, traditionally yellow
 MainWindowBackground = #80fff200
@@ -76,7 +76,7 @@ NoHomeTab = false
 HomePageSortByFrequentlyRead = false
 
 ; Valid values: thumbnails, list (introduced in version 3.7)
-HomePageViewMode = thumbnails
+HomePageViewMode = list
 
 ; preferred home page thumbnail width in pixels; layout grows or shrinks
 ; slightly so the grid fills the window. List view is unchanged. Valid range:
@@ -96,7 +96,7 @@ RememberOpenedFiles = true
 RememberStatePerDocument = true
 
 ; if true and SessionData isn't empty, that session will be restored at startup
-RestoreSession = true
+RestoreSession = false
 
 ; if true, we'll always open files using existing SumatraPDF process
 ReuseInstance = true

@@ -15482,8 +15482,12 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     if (str::IsEmpty(path)) {
         path = currPath;
     }
-    if (epdf->pageEditRecoveryRequired && overwriteSelf) {
-        const char* err = "Page edit rollback failed; saving over the original file is disabled. Save a copy and reopen it.";
+    if (epdf->pageEditRecoveryRequired && (overwriteSelf || path::IsSameFileIdentity(path, currPath))) {
+        // Also catch aliases of the original file (8.3 short names, subst
+        // drives, hard links with a different name) that path::IsSame's
+        // base-name shortcut would miss.
+        const char* err =
+            "Page edit rollback failed; saving over the original file is disabled. Save a copy and reopen it.";
         logf("%s\n", err);
         if (showErrorFunc.IsValid()) {
             showErrorFunc.Call(err);
@@ -16935,7 +16939,8 @@ bool EngineMupdfSaveSearchablePdf(EngineBase* engine, const char* destPath, char
         return false;
     }
     if (epdf->pageEditRecoveryRequired) {
-        if (errOut) *errOut = str::Dup("Page edit recovery required. Save a separate recovery copy and reopen it before OCR.");
+        if (errOut)
+            *errOut = str::Dup("Page edit recovery required. Save a separate recovery copy and reopen it before OCR.");
         return false;
     }
     const char* srcPath = engine->FilePath();
@@ -17968,7 +17973,7 @@ static bool PageEditFault(const char* point) {
 static void MarkPageEditRecoveryRequired(EngineMupdf* e, const char* where) {
     e->modifiedPages = true;
     e->pageEditRecoveryRequired = true;
-    logf("Page edit rollback failed at %s; original file overwrite disabled\n", where);
+    logf("Page edit recovery required at %s; original file overwrite disabled\n", where);
 }
 
 static void ApplyPageContent(EngineMupdf* e, PdfPageOrderUndo* op, bool rollback = false) {
@@ -18189,6 +18194,9 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
             fz_try(ctx) {
                 if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
                 nesting = false;
+                if (PageEditFault("order_rollback_fail")) {
+                    fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page order rollback failure");
+                }
                 RestorePageOrder(e, before->pages);
                 RestorePageLabels(e, before->labels);
             }
@@ -18308,8 +18316,8 @@ static void ReplaceOnePageContent(fz_context* ctx, pdf_document* dst, pdf_docume
     pdf_obj* srcPage = pdf_lookup_page_obj(ctx, src, srcIndex);
     if (!dstPage || !srcPage) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
     for (auto* key : keys) {
-        pdf_obj* value = key == PDF_NAME(Resources) ? pdf_dict_get_inheritable(ctx, srcPage, key)
-                                                    : pdf_dict_get(ctx, srcPage, key);
+        pdf_obj* value =
+            key == PDF_NAME(Resources) ? pdf_dict_get_inheritable(ctx, srcPage, key) : pdf_dict_get(ctx, srcPage, key);
         if (value) {
             pdf_obj* grafted = pdf_graft_mapped_object(ctx, map, value);
             if (!grafted) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Failed to graft page content");
@@ -18380,9 +18388,8 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
             // Equal visible dimensions alone do not imply equal PDF coordinates.
             // Preserve annotation/link locations by rejecting differing user units,
             // crop origins or coordinate transforms instead of silently moving them.
-            if (tr != sr || fabsf(tw - sw) > 2.f || fabsf(th - sh) > 2.f ||
-                fabsf(tm.a - sm.a) > 0.00001f || fabsf(tm.b - sm.b) > 0.00001f ||
-                fabsf(tm.c - sm.c) > 0.00001f || fabsf(tm.d - sm.d) > 0.00001f ||
+            if (tr != sr || fabsf(tw - sw) > 2.f || fabsf(th - sh) > 2.f || fabsf(tm.a - sm.a) > 0.00001f ||
+                fabsf(tm.b - sm.b) > 0.00001f || fabsf(tm.c - sm.c) > 0.00001f || fabsf(tm.d - sm.d) > 0.00001f ||
                 fabsf(tm.e - sm.e) > 0.1f || fabsf(tm.f - sm.f) > 0.1f) {
                 reject = kPageReplaceSizeMismatch;
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page size or rotation differs");
