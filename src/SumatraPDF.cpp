@@ -2151,9 +2151,10 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
                 }
             }
             dm->SetInitialViewSettings(displayMode, ss.page, win->GetViewPortSize(), dpi);
-            // TODO: also expose Manga Mode for image folders?
+            // The engineering edition retains image/CBZ/CBR viewing, not the
+            // dedicated right-to-left manga mode. Ignore legacy saved state.
             if (tab->GetEngineType() == kindEngineComicBooks || tab->GetEngineType() == kindEngineImageDir) {
-                dm->SetDisplayR2L(fs ? fs->displayR2L : gGlobalPrefs->comicBookUI.cbxMangaMode);
+                dm->SetDisplayR2L(false);
             }
             if (prevCtrl && prevCtrl->AsFixed() && str::Eq(win->ctrl->GetFilePath(), prevCtrl->GetFilePath())) {
                 gRenderCache->KeepForDisplayModel(prevCtrl->AsFixed(), dm);
@@ -3191,11 +3192,14 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
     if (tab->IsDocLoaded() && !IsStressTesting()) {
         EngineBase* engine = tab->GetEngine();
         if (engine && EngineHasUnsavedAnnotations(engine)) {
+            if (autoRefresh) EngineMupdfMarkExternalSaveConflict(engine);
             int answer = MessageBoxW(win->hwndFrame,
                                      L"检测到文件已被外部修改，但当前文档有未保存的更改。\n"
                                      L"重新加载会丢弃这些未保存的更改。\n\n是否仍要重新加载？",
-                                     L"SumatraPDF Plus", MB_YESNO | MB_ICONWARNING);
+                                     L"SumatraPDF Plus", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+            if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->GetEngine() != engine) return;
             if (answer != IDYES) {
+                if (autoRefresh) tab->reloadOnFocus = false;
                 ShowWarningNotification(win->hwndFrame, _TRA("已保留未保存的更改，未重新加载外部修改。"),
                                         kNotif5SecsTimeOut);
                 return;
@@ -3591,7 +3595,10 @@ void ShowMainWindow(MainWindow* win, int windowState, const Func0* beforeFirstPa
         DispatchMessageW(&msg);
     }
 
-    OnMainWindowDpiChanged(win, win->hwndFrame, nullptr, 0, beforeFirstPaint == nullptr);
+    // Initial show must resolve the actual DPI, but not rebuild chrome twice
+    // after WM_DPICHANGED has already applied it. Preserve pending refreshes.
+    OnMainWindowDpiChanged(win, win->hwndFrame, nullptr, 0,
+                           win->frameDpi <= 0 || win->dpiChromeRefreshPending);
     StartupTraceMark("smw-dpi-refresh-done");
 
     if (gWindows.Size() == 1 && !NeedsWindowEmbeddingHacks() && (true || IsDebuggerPresent())) {
@@ -9861,17 +9868,6 @@ static void ToggleContinuousView(MainWindow* win) {
     SwitchToDisplayMode(win, newMode);
 }
 
-static void ToggleMangaMode(MainWindow* win) {
-    DisplayModel* dm = win->AsFixed();
-    if (!dm) {
-        return;
-    }
-    dm->SetDisplayR2L(!dm->GetDisplayR2L());
-    ScrollState state = dm->GetScrollState();
-    dm->Relayout(dm->GetZoomVirtual(), dm->GetRotation());
-    dm->SetScrollState(state);
-}
-
 static Point GetSelectionCenter(MainWindow* win) {
     bool hasSelection = win->showSelection && win->CurrentTab()->selectionOnPage;
     if (!hasSelection) {
@@ -12718,7 +12714,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             break;
 
         case CmdToggleMangaMode:
-            ToggleMangaMode(win);
+            // Reserved legacy command ID: do not reactivate removed manga mode.
             break;
 
         case CmdToggleToolbar:
