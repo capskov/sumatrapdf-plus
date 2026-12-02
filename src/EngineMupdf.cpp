@@ -13804,6 +13804,10 @@ ByteSlice EngineMupdf::GetFileData() {
 }
 
 bool EngineMupdf::SaveFileAs(const char* dstPath) {
+    if ((pageEditRecoveryRequired || InterlockedCompareExchange(&externalSaveConflict, 0, 0)) &&
+        (str::IsEmpty(dstPath) || path::IsSameFileIdentity(dstPath, FilePath()))) {
+        return false;
+    }
     ByteSlice d = GetFileData();
     if (!d.empty()) {
         bool ok = file::WriteFile(dstPath, d);
@@ -15496,6 +15500,13 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
         }
         return false;
     }
+    if (EngineMupdfHasExternalSaveConflict(engine) &&
+        (overwriteSelf || path::IsSameFileIdentity(path, currPath))) {
+        if (showErrorFunc.IsValid()) {
+            showErrorFunc.Call("原文件已被外部修改。请另存为不同的新文件，避免覆盖外部更改。");
+        }
+        return false;
+    }
     auto ctx = epdf->Ctx();
     ScopedCritSec scope(&epdf->docLock);
 
@@ -15510,11 +15521,12 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     // Page transactions rewrite the page tree. Incremental save relies on a
     // MuPDF journal which this engine does not enable, so an incremental write
     // can silently keep the old pages. Force a complete, correct rewrite.
-    save_opts.do_incremental = epdf->modifiedPages ? 0 : pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
+    save_opts.do_incremental = (epdf->modifiedPages || EngineMupdfHasExternalSaveConflict(engine))
+                                   ? 0 : pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
     save_opts.do_compress = 1;
     save_opts.do_compress_images = 1;
     save_opts.do_compress_fonts = 1;
-    if (epdf->pdfdoc->redacted || epdf->modifiedPages) {
+    if (epdf->pdfdoc->redacted || epdf->modifiedPages || EngineMupdfHasExternalSaveConflict(engine)) {
         save_opts.do_garbage = 1;
     }
 
@@ -16940,9 +16952,9 @@ bool EngineMupdfSaveSearchablePdf(EngineBase* engine, const char* destPath, char
         }
         return false;
     }
-    if (epdf->pageEditRecoveryRequired) {
+    if (epdf->pageEditRecoveryRequired || EngineMupdfHasExternalSaveConflict(engine)) {
         if (errOut)
-            *errOut = str::Dup("Page edit recovery required. Save a separate recovery copy and reopen it before OCR.");
+            *errOut = str::Dup("Save a separate recovery copy and reopen it before OCR (page recovery or external file conflict).");
         return false;
     }
     const char* srcPath = engine->FilePath();
@@ -18287,6 +18299,16 @@ bool EngineMupdfCanRedoPageEdit(EngineBase* engine) {
 bool EngineMupdfPageEditRecoveryRequired(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
     return e && e->pageEditRecoveryRequired;
+}
+
+void EngineMupdfMarkExternalSaveConflict(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    if (e && e->pdfdoc) InterlockedExchange(&e->externalSaveConflict, 1);
+}
+
+bool EngineMupdfHasExternalSaveConflict(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    return e && InterlockedCompareExchange(&e->externalSaveConflict, 0, 0) != 0;
 }
 
 static bool UndoOrRedoPageEdit(EngineMupdf* e, bool undo) {
