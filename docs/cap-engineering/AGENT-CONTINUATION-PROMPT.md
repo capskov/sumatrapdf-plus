@@ -1,5 +1,7 @@
 # 下一任开发 Agent 交接提示词
 
+> **最新接手任务（V1.0.2 候选）**：[NEXT-AGENT-V1.0.2.md](NEXT-AGENT-V1.0.2.md)。在 V1.0.1 的 bdfed474d 上，GPT 已提交启动/历史列表及 recovery-required 防护源码修复；当前 HEAD 未重新 Windows 编译或测试。旧版本报告是历史证据，新任务优先于旧交接。
+
 > **本文件更新后的优先事项**：GPT 已在 327d7809b 后直接提交多项 P0/P1 源码修复。务必先读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)，构建最新 HEAD，逐项验证新补丁，不重复开发已修改部分。旧 V1.0 Release 与截图、测试均不代表新 HEAD 已通过。若编译失败修正实际错误，优先数据安全与故障注入，再继续物理精简、真实性能。
 
 > 用途：直接把本文件全文粘贴给接手开发的 AI（Codex/ChatGPT/其他编码 Agent）。它假定接手者可以访问本机仓库和 Windows 工具链；如果使用云端 Agent，先确认能读到 `F:\AI\sumatrapdf-plus-dev`。
