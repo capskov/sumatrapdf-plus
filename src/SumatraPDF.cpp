@@ -8108,8 +8108,9 @@ static bool TryReplaceFileWithTemp(const char* dest, const char* tmp) {
     if (path::IsSame(dest, tmp)) {
         return true;
     }
-    ClearFileReadOnlyAttr(dest);
-    DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH;
+    // Do not clear read-only protection or delete the original on failure.
+    // MoveFileEx without COPY_ALLOWED avoids a non-atomic cross-volume copy.
+    DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
     for (int i = 0; i < 8; i++) {
         if (i > 0) {
             Sleep(40 * i);
@@ -8122,13 +8123,7 @@ static bool TryReplaceFileWithTemp(const char* dest, const char* tmp) {
         if (MoveFileExW(tmpW, destW, flags)) {
             return true;
         }
-        if (file::Delete(dest) && file::Rename(dest, tmp)) {
-            return true;
-        }
-        if (file::Copy(dest, tmp, false)) {
-            file::Delete(tmp);
-            return true;
-        }
+        // A failed rename must leave both the original and recovery PDF intact.
     }
     logf("TryReplaceFileWithTemp failed dest='%s' tmp='%s' err=%u\n", dest, tmp, (unsigned)GetLastError());
     return false;
@@ -8291,7 +8286,8 @@ bool SwitchCurrentTabToSavedFile(MainWindow* win, const char* destPath, const ch
         Sleep(50);
         for (;;) {
             if (!IsMainWindowValid(win)) {
-                file::Delete(replaceFromTemp);
+                // The completed recovery PDF may be the only saved copy of edits.
+                logf("Preserving recovery PDF at '%s'\n", replaceFromTemp);
                 return false;
             }
             if (TryReplaceFileWithTemp(destNorm, replaceFromTemp)) {
@@ -8326,7 +8322,11 @@ bool SwitchCurrentTabToSavedFile(MainWindow* win, const char* destPath, const ch
                 loadPath = ownedLoad;
                 break;
             }
-            file::Delete(replaceFromTemp);
+            // Closing the old engine already discarded its in-memory edits.
+            // Keep the completed output and tell the user where to recover it.
+            MessageBoxWarning(win->hwndFrame,
+                              str::FormatTemp("未覆盖原文件。修改后的 PDF 已保留在：\n%s", replaceFromTemp),
+                              _TRA("Save"));
             cancelled = true;
             break;
         }
@@ -13233,7 +13233,7 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdPdfRotatePagesLeft:
         case CmdPdfRotatePagesRight: {
-            Vec<int> pages = PageEditSelectedOrCurrent(win, win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+            Vec<int> pages = PageEditSelectedOrCurrent(win, 0);
             PageEditRotate(win, pages, cmdId == CmdPdfRotatePagesRight);
             break;
         }
@@ -13273,7 +13273,8 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdToggleAutoOcr:
             if (tab) {
-                tab->autoOcrOn = !tab->autoOcrOn;
+                // Engineering edition: OCR is explicit/manual only.
+                tab->autoOcrOn = false;
                 UpdateAutoOcrToolbarButton(win);
                 if (gGlobalPrefs && gGlobalPrefs->rememberStatePerDocument && tab->filePath) {
                     FileState* fs = gFileHistory.FindByName(tab->filePath, nullptr);
