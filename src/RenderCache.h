@@ -157,7 +157,7 @@ struct RenderCache {
     void CancelRendering(DisplayModel* dm);
     // Block until no render thread is actively rendering <dm>. Call after
     // CancelRendering before destroying the DisplayModel or its engine.
-    void WaitForRenderingComplete(DisplayModel* dm);
+    bool WaitForRenderingComplete(DisplayModel* dm);
     bool Exists(DisplayModel* dm, int pageNo, int rotation, float zoom = kInvalidZoom, TilePosition* tile = nullptr);
     void FreeForDisplayModel(DisplayModel* dm);
     void AdoptDarkModeEpochForDisplayModel(DisplayModel* dm);
