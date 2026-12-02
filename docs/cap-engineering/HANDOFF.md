@@ -28,7 +28,7 @@
 - 工具栏：9 个“图标 + 中文短标签”按钮（打开/保存/撤销/重做/删除/提取/插入/替换/旋转），修复 Win32 工具栏 `BTNS_SHOWTEXT` 必须使用字符串池索引；自绘文本；窄窗口优先保留撤销/重做/删除/提取/旋转，插入/替换进入溢出菜单。
 - 性能/精简第一批：默认 Light + 原稿色时 `RenderCache` 不再每 tile 构建 `DarkModeProfile`；打开/翻页/恢复旧配置均不自动 OCR（`EnableAutoOcrIfTextlessScanPdf` 直接返回 false，恢复 `autoOcrOn` 置 false）；AI 聊天、AI 自动目录、划词翻译、离线词典、朗读从菜单/右键/命令面板统一移除，`EnableAskAI`/`EnableInlineTranslate` 默认 false。
 - 测试数据：`tests/gen_pageedit_testdata.py` 生成 6 页 base（书签/内部链接/横纵页/矢量线/可搜索文字）、3 页 source、尺寸不匹配样本及 300 页 CAD 风格性能样本。
-- 交付物：`dist/SumatraPDF-Plus-Engineering-V1.0-x64/`（Release exe + fonts/opencc/ocr + GPL/AUTHORS + README/VERSION）与同名 zip；测试报告 [TEST-REPORT-V1.0.md](TEST-REPORT-V1.0.md)；性能报告 [PERFORMANCE-V1.0.md](PERFORMANCE-V1.0.md)。界面与运行截图在本地 `build-logs/`（未提交）。
+- 交付物：`dist/SumatraPDF-Plus-Engineering-V1.0-x64/`（Release exe + fonts/opencc/ocr + GPL/AUTHORS + README/VERSION）与同名 zip；已发布 GitHub Pre-release `v1.0-engineering`：<https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0-engineering>，资产 `SumatraPDF-Plus-Engineering-V1.0-x64.zip`（SHA256 `35f167d879de0e6b454fdedabf88d46b3b31f1290ba9ed95bccf582f474ac5dd`）；测试报告 [TEST-REPORT-V1.0.md](TEST-REPORT-V1.0.md)；性能报告 [PERFORMANCE-V1.0.md](PERFORMANCE-V1.0.md)。界面与运行截图在本地 `build-logs/`（未提交）。
 
 主要新增提交：
 - `ec09fba32`：统一页面事务、原地替换、标签工具栏
