@@ -315,6 +315,9 @@ class EngineMupdf : public EngineBase {
     // the same annotation, we should be back to 0
     bool modifiedAnnotations = false;
     bool modifiedPdfToc = false;
+    // Page order / content / rotation / insertion changed through the shared
+    // page transaction. Needs a full rewrite on save, not the annotation path.
+    bool modifiedPages = false;
     // Edited DOC/DOCX outline. When active, GetToc uses this instead of heading HTML.
     struct WordTocModel* wordToc = nullptr;
     // True after Deskew Page until Save (or all page deskews cleared). Not auto-saved.

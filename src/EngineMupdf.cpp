@@ -15493,11 +15493,14 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
 
     pdf_write_options save_opts{};
     save_opts = pdf_default_write_options2;
-    save_opts.do_incremental = pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
+    // Page transactions rewrite the page tree. Incremental save relies on a
+    // MuPDF journal which this engine does not enable, so an incremental write
+    // can silently keep the old pages. Force a complete, correct rewrite.
+    save_opts.do_incremental = epdf->modifiedPages ? 0 : pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
     save_opts.do_compress = 1;
     save_opts.do_compress_images = 1;
     save_opts.do_compress_fonts = 1;
-    if (epdf->pdfdoc->redacted) {
+    if (epdf->pdfdoc->redacted || epdf->modifiedPages) {
         save_opts.do_garbage = 1;
     }
 
@@ -15509,6 +15512,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
         epdf->modifiedAnnotations = false;
         epdf->modifiedPdfToc = false;
         epdf->modifiedDeskew = false;
+        epdf->modifiedPages = false;
         return true;
     }
     logf("Saving '%s' failed with: '%s'\n", path, mupdfErr ? mupdfErr : "");
@@ -15530,6 +15534,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
                 epdf->modifiedAnnotations = false;
                 epdf->modifiedPdfToc = false;
                 epdf->modifiedDeskew = false;
+                epdf->modifiedPages = false;
                 return true;
             }
             logf("Saving temp '%s' failed with: '%s'\n", tmp, tmpErr ? tmpErr : "");
@@ -17378,7 +17383,7 @@ bool EngineMupdfHasUnsavedAnnotations(EngineBase* engine) {
         return pdf_has_unsaved_changes(epdf->Ctx(), epdf->pdfdoc);
     }
 #endif
-    return epdf->modifiedAnnotations;
+    return epdf->modifiedAnnotations || epdf->modifiedPages;
 }
 
 bool EngineMupdfHasUnsavedPdfChanges(EngineBase* engine) {
@@ -17394,7 +17399,8 @@ bool EngineMupdfHasUnsavedPdfChanges(EngineBase* engine) {
     if (!epdf->pdfdoc && epdf->modifiedPdfToc && EngineMupdfIsWordDocument(engine)) {
         return true;
     }
-    return epdf->pdfdoc && (epdf->modifiedAnnotations || epdf->modifiedPdfToc || epdf->modifiedDeskew);
+    return epdf->pdfdoc &&
+           (epdf->modifiedAnnotations || epdf->modifiedPdfToc || epdf->modifiedDeskew || epdf->modifiedPages);
 }
 
 bool EngineMupdfIsPdfTocModified(EngineBase* engine) {
@@ -17957,6 +17963,7 @@ static void ClearPageRedo(EngineMupdf* e) {
 
 static void PushPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
     auto ctx = e->Ctx();
+    e->modifiedPages = true;
     ClearPageRedo(e);
     // Bound history for long editing sessions; page references and dictionary
     // values are small, contents/resources are shared with the live document.
@@ -17992,6 +17999,7 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
         fz_report_error(ctx);
     }
     if (!committed) return false;
+    e->modifiedPages = true;
 
     Vec<int> pages;
     if (!op->contents.IsEmpty()) {
