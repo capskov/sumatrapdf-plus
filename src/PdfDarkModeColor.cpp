@@ -103,10 +103,9 @@ PdfDarkModeRenderer GetPdfDarkModeRenderer() {
 }
 
 PdfDocumentColorMode GetPdfDocumentColorMode() {
-    if (!gGlobalPrefs || !gGlobalPrefs->documentColorMode) {
-        return PdfDocumentColorMode::Auto;
-    }
-    return PdfDocumentColorModeFromString(gGlobalPrefs->documentColorMode);
+    // The engineering build always displays publisher colors. Old preferences
+    // and legacy commands cannot reactivate automatic document recoloring.
+    return PdfDocumentColorMode::Light;
 }
 
 static const char* PdfImageDarkStrategyToString(PdfImageDarkStrategy strategy) {
