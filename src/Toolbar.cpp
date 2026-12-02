@@ -884,7 +884,13 @@ static TBBUTTON TbButtonFromButtonInfo(const ToolbarButtonInfo& bi, bool noTrans
     if (hwndToolbar) {
         // BTNS_SHOWTEXT resolves iString through the toolbar's string pool. Passing
         // a raw pointer leaves the button with no text and no autosized width.
-        b.iString = (INT_PTR)SendMessageW(hwndToolbar, TB_ADDSTRINGW, 0, (LPARAM)ToWStrTemp(s));
+        // TB_ADDSTRINGW with wParam == 0 expects a double-NUL-terminated list.
+        const WCHAR* label = ToWStrTemp(s);
+        size_t n = label ? wcslen(label) : 0;
+        WCHAR* strings = AllocArrayTemp<WCHAR>(n + 2);
+        if (n) memcpy(strings, label, n * sizeof(WCHAR));
+        strings[n] = strings[n + 1] = 0;
+        b.iString = (INT_PTR)SendMessageW(hwndToolbar, TB_ADDSTRINGW, 0, (LPARAM)strings);
     } else {
         b.iString = (INT_PTR)ToWStrTemp(s);
     }
