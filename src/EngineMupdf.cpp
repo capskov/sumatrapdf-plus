@@ -15505,7 +15505,28 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     }
 
     const char* mupdfErr = nullptr;
-    bool ok = PdfSaveDocumentToPath(ctx, epdf->pdfdoc, path, &save_opts, &mupdfErr);
+    bool ok = false;
+    // Structural edits require a full rewrite. Never write that rewrite over
+    // an existing file before a complete temporary output exists.
+    if (epdf->modifiedPages) {
+        AutoFreeStr staged(DupPdfOverwriteSidecarPath(path));
+        if (staged && PdfSaveDocumentToPath(ctx, epdf->pdfdoc, staged, &save_opts, &mupdfErr)) {
+            if (MoveFileExW(ToWStrTemp(staged), ToWStrTemp(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                ok = true;
+            } else if (overwriteSelf && overwriteTempOut) {
+                // The caller can release its input file handle before replacing.
+                *overwriteTempOut = str::Dup(staged);
+                ok = true;
+            } else {
+                file::Delete(staged);
+                mupdfErr = "Could not replace destination with the completed PDF.";
+            }
+        } else if (staged) {
+            file::Delete(staged);
+        }
+    } else {
+        ok = PdfSaveDocumentToPath(ctx, epdf->pdfdoc, path, &save_opts, &mupdfErr);
+    }
     if (ok) {
         auto dur = TimeSinceInMs(timeStart);
         logf("Saved PDF changes to '%s' in  %.2f ms, incremental: %d\n", path, dur, save_opts.do_incremental);
@@ -17977,10 +17998,14 @@ static void PushPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
 // Apply one history entry as a single transaction. The operation commit and
 // the UI cache rebuild are deliberately separated: after pdf_end_operation the
 // transaction no longer exists and must never be abandoned again.
-static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
+static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo* inverse) {
     auto ctx = e->Ctx();
     bool nesting = false;
     bool committed = false;
+    bool rollbackFailed = false;
+    fz_var(nesting);
+    fz_var(committed);
+    fz_var(rollbackFailed);
     fz_try(ctx) {
         pdf_begin_operation(ctx, e->pdfdoc, op->contents.IsEmpty() ? "Edit PDF pages" : "Edit PDF page content");
         nesting = true;
@@ -17995,10 +18020,27 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
         committed = true;
     }
     fz_catch(ctx) {
-        if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
         fz_report_error(ctx);
+        // Journaling is not enabled in the current engine. Explicitly restore
+        // the pre-edit snapshot even when abandon_operation is a no-op.
+        fz_try(ctx) {
+            if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+            if (inverse->contents.IsEmpty()) {
+                RestorePageOrder(e, inverse->pages);
+                RestorePageLabels(e, inverse->labels);
+            } else {
+                ApplyPageContent(e, inverse);
+            }
+        }
+        fz_catch(ctx) {
+            rollbackFailed = true;
+            fz_report_error(ctx);
+        }
     }
-    if (!committed) return false;
+    if (!committed) {
+        if (rollbackFailed) e->modifiedPages = true;
+        return false;
+    }
     e->modifiedPages = true;
 
     Vec<int> pages;
@@ -18137,7 +18179,7 @@ static bool UndoOrRedoPageEdit(EngineMupdf* e, bool undo) {
     fz_var(ok);
     fz_try(ctx) {
         inverse = op->contents.IsEmpty() ? CapturePageOrder(e) : CapturePageContentInverse(e, op);
-        ok = ApplyPageEdit(e, op);
+        ok = ApplyPageEdit(e, op, inverse);
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
