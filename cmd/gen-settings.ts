@@ -827,7 +827,7 @@ const globalPrefs: Field[] = [
     mkField(
       "LazyLoading",
       Bool,
-      false,
+      true,
       "when restoring session, delay loading of documents until their tab is selected",
     ),
     "3.6",
@@ -852,7 +852,7 @@ const globalPrefs: Field[] = [
       mkField(
         "HomePageViewMode",
         Str,
-        "thumbnails",
+        "list",
         "home page file list layout: thumbnails (grid with previews) or list (filename and path)",
       ),
       "3.7",
@@ -894,7 +894,7 @@ const globalPrefs: Field[] = [
     mkField(
       "RestoreSession",
       Bool,
-      true,
+      false,
       "if true and SessionData isn't empty, that session will be restored at startup",
     ),
   ),
