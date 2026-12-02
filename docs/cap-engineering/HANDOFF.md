@@ -1,6 +1,6 @@
-# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0
+# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.1
 
-> **最新接手入口：先阅读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)**。GPT 已在 DeepSeek 的 327d7809b 基础上提交第二轮实际源码修复；当前 HEAD 不是已测试的旧 Release。优先构建最新分支并执行该文档 P0 验证，随后按原规范继续。
+> **最新接手入口（2026-12-02 V1.0.1）**：当前 HEAD `200f408cc`，在 GPT 审核 `253c717c4` 之上完成保存保护、回滚 recovery-required、取消关闭恢复窗口、Debug 故障注入。Debug/Release 已实际编译，P0 正常路径、只读/占用/签名、20 轮关闭、500 页性能、深色/会话恢复已实测。先读 [TEST-REPORT-V1.0.1.md](TEST-REPORT-V1.0.1.md)，再读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)。**模块物理删除仍未完成，不能声称已删净。**
 
 更新日期：2026-12-02。此文件是接手入口，与 [DEVELOPMENT.md](DEVELOPMENT.md)（已批准需求、验收规范）及 [ui-reference.svg](ui-reference.svg)（已批准 GUI 概念设计）配套使用。用户已确认方案，不再重新讨论设计方向。
 
@@ -12,13 +12,26 @@
 
 - 工作仓库：capskov/sumatrapdf-plus，工作分支：cap-engineering。
 - main 基线及当前共同祖先：875cc81d585bdc152bd522ccba074b41c72e4915。
-- 本轮交接前最新已知提交：c659f924d671a7f4dd1a8e10450b590974f8ab53。
-- GitHub compare 验证：交接前相对 main ahead 16、behind 0；11 个源码/配置文件、2 个文档变更。后续以实际分支 HEAD 为准。
+- 当前交接 HEAD：`200f408cc`（GPT 审核 27 提交后的 `253c717c4` + 本轮安全修复）。
 - 已有实际源码修改，不是空项目，也不需要另建仓库、再 Fork 或重新设计 GUI。所有已知修改已进入该分支。
-- 2026-12-02 本轮已在 Windows 本机完成首次真实构建：VS2022 v143 + Windows SDK 10.0.22621 + Bun + Rust（清华镜像）。`bun ./cmd/build.ts` 通过，产物 `out\dbg64\SumatraPDF-Plus.exe`。尚未执行完整回归、性能基准或 Release 打包；以下“已实现”均以源码与冒烟启动为准，不代表全部场景通过。
+- 2026-12-02 当前 HEAD 已在 Windows 本机完成 Debug/Release 构建（VS2022 v143 + Windows SDK 10.0.22621 + Bun + Rust）。测试证据见 `TEST-REPORT-V1.0.1.md`、`PERFORMANCE-V1.0.1.md`、`evidence-v1.0.1/`。
+- GitHub Issues 当前禁用（创建返回 410），因此开发任务、状态和交接以仓库 Markdown 为准；不要误报 Issue 已发布。
 - GitHub Issues 当前禁用（创建返回 410），因此开发任务、状态和交接以仓库 Markdown 为准；不要误报 Issue 已发布。
 
-## 1.1 本轮实际进展（2026-12-02，截至 `1f3938001`）
+## 1.2 V1.0.1 本轮进展（截至 `200f408cc`）
+
+- 取消关闭保存提示后，`CloseWindow` 恢复 `SW_SHOW` 与前台，不再留下隐藏僵尸窗口。
+- 页面事务失败回滚成功时，不再由 `RefreshPageContentAfterEdit` 无条件置脏；回滚路径 `markDirty=false`。
+- 回滚失败统一进入 `pageEditRecoveryRequired`：禁止覆盖原文件，提示另存新文件；撤销/重做/替换/旋转/空白页共用。
+- 页面事务 Debug 故障注入 `SUMATRA_TEST_PAGEEDIT_FAIL` 与延迟 `SUMATRA_TEST_PAGEEDIT_DELAY_MS`；渲染排空超时注入 `SUMATRA_TEST_RENDER_WAIT_TIMEOUT`；均不进 Release。
+- `PageEditFinished` 对非当前标签失败不再静默返回；统一 `PageEditReportFailure`。
+- `RenderCache` 增加 `SUMATRA_TEST_LOG_RENDER=1` 全量渲染耗时日志，默认关闭。
+- 验证：插入来源 2/4、替换 2–4、删除、旋转、撤销/重做、只读/占用保存、签名提示、20 轮编辑中关闭、非零坐标拒绝、渲染超时、500 页性能、深色/会话恢复。详见 `TEST-REPORT-V1.0.1.md`。
+- 便携包：`dist/SumatraPDF-Plus-Engineering-V1.0.1-x64.zip`，39,149,915 字节，SHA256 `F971FE28786D7381967EC69433013CAC2F1303CBF8474F6BB68F3C7CA5324CE2`。
+
+仍未完成：模块物理删除（AI/自动目录/朗读/翻译/词典/漫画/智能颜色）、加密/网络盘/外部更新/批注/OCR 交互、真实 CAD wall-time P95、DPI 125/150/200% GUI、不同尺寸/方向替换策略、连续编辑内存增长定位。
+
+## 1.1 上一轮实际进展（2026-12-02，截至 `1f3938001`）
 
 已实现、构建并完成交互验证：
 
