@@ -78,6 +78,7 @@ enum class TbIcon {
     LocateToc,
     LayoutFacing,
     EpubParagraphLayout,
+    PageExtract,
     kMax
 };
 
