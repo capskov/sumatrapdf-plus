@@ -26,6 +26,7 @@ bool ParsePdfPageList(const char* s, int pageCount, Vec<int>& pages);
 TempStr FormatPdfPageListTemp(const Vec<int>& pages);
 
 bool PageEditAvailable(MainWindow* win);
+bool PageEditConfirmSignature(MainWindow* win);
 bool PageEditCanUndo(MainWindow* win);
 bool PageEditCanRedo(MainWindow* win);
 bool PageEditHasPageClipboard();
