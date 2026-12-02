@@ -4392,6 +4392,14 @@ static void ReloadTab(WindowTab* tab) {
     if (win == nullptr) {
         return;
     }
+    // Mark an already-dirty PDF as conflicted at watcher delivery, not only
+    // after the delayed reload dialog. Background tabs need the same protection.
+    if (!tab->ignoreNextAutoReload && tab->IsDocLoaded()) {
+        EngineBase* engine = tab->GetEngine();
+        if (engine && EngineHasUnsavedAnnotations(engine)) {
+            EngineMupdfMarkExternalSaveConflict(engine);
+        }
+    }
     tab->reloadOnFocus = true;
     if (tab == win->CurrentTab()) {
         // delay the reload slightly, in case we get another request immediately after this one
