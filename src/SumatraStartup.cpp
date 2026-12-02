@@ -828,7 +828,8 @@ static void UpdateGlobalPrefs(const Flags& i) {
             gGlobalPrefs->enableTeXEnhancements = true;
         } else if (str::EqI(arg, "-manga-mode")) {
             param = i.globalPrefArgs.At(++n);
-            gGlobalPrefs->comicBookUI.cbxMangaMode = str::EqI("true", param) || str::Eq("1", param);
+            // Consume the legacy argument for compatibility; the engineering
+            // edition no longer enables dedicated manga reading mode.
         }
     }
 }
