@@ -18020,7 +18020,8 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
     return true;
 }
 
-bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSlice paste, int insertAt) {
+bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSlice paste, int insertAt,
+                              const Vec<int>* sourcePages) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc || order.IsEmpty() || !EngineMupdfCanEditPdfToc(engine)) return false;
     ScopedCritSec lock(&e->docLock);
@@ -18048,6 +18049,15 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
             stream = fz_open_memory(ctx, paste.data(), paste.size());
             source = pdf_open_document_with_stream(ctx, stream);
             if (pdf_needs_password(ctx, source)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Encrypted clipboard PDF");
+            if (sourcePages) {
+                int count = pdf_count_pages(ctx, source);
+                if (sourcePages->IsEmpty()) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Empty source page range");
+                for (int p : *sourcePages) {
+                    if (p < 1 || p > count) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Invalid source page");
+                }
+            }
+        } else if (sourcePages) {
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing source PDF");
         }
         pdf_begin_operation(ctx, e->pdfdoc, "Edit PDF pages");
         nesting = true;
@@ -18055,10 +18065,15 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         if (source) {
             map = pdf_new_graft_map(ctx, e->pdfdoc);
             int at = limitValue(insertAt, 0, desired.Size());
-            for (int i = 0; i < pdf_count_pages(ctx, source); i++) {
-                PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
+            if (sourcePages) {
+                for (int p : *sourcePages) PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, p - 1, at++);
+            } else {
+                int count = pdf_count_pages(ctx, source);
+                for (int i = 0; i < count; i++) PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
             }
         }
+        RemapPageLabels(e, order, source ? (sourcePages ? sourcePages->Size() : pdf_count_pages(ctx, source)) : 0,
+                        limitValue(insertAt, 0, order.Size()));
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
         committed = true;
@@ -18072,15 +18087,6 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
                 nesting = false;
                 RestorePageOrder(e, before->pages);
                 RestorePageLabels(e, before->labels);
-            }
-            fz_catch(ctx) {
-                fz_report_error(ctx);
-            }
-        }
-        if (committed) {
-            fz_try(ctx) {
-                RemapPageLabels(e, order, source ? pdf_count_pages(ctx, source) : 0,
-                                limitValue(insertAt, 0, order.Size()));
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
@@ -18217,6 +18223,7 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
     int result = kPageReplaceFailed;
     int reject = 0;
     bool nesting = false, committed = false;
+    fz_var(reject);
     fz_var(stream);
     fz_var(src);
     fz_var(map);
