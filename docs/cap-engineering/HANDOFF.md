@@ -1,5 +1,7 @@
 # Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0
 
+> **最新接手入口：先阅读 [GPT-AUDIT-AND-FIXES.md](GPT-AUDIT-AND-FIXES.md)**。GPT 已在 DeepSeek 的 327d7809b 基础上提交第二轮实际源码修复；当前 HEAD 不是已测试的旧 Release。优先构建最新分支并执行该文档 P0 验证，随后按原规范继续。
+
 更新日期：2026-12-02。此文件是接手入口，与 [DEVELOPMENT.md](DEVELOPMENT.md)（已批准需求、验收规范）及 [ui-reference.svg](ui-reference.svg)（已批准 GUI 概念设计）配套使用。用户已确认方案，不再重新讨论设计方向。
 
 **实施时必须同时阅读 [IMPLEMENTATION-GUIDE.md](IMPLEMENTATION-GUIDE.md)**：具体源码入口、GUI 实现、页面事务与撤销、线程安全、性能路径及构建测试方法。
