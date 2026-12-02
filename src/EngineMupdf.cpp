@@ -15482,6 +15482,14 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     if (str::IsEmpty(path)) {
         path = currPath;
     }
+    if (epdf->pageEditRecoveryRequired && overwriteSelf) {
+        const char* err = "Page edit rollback failed; saving over the original file is disabled. Save a copy and reopen it.";
+        logf("%s\n", err);
+        if (showErrorFunc.IsValid()) {
+            showErrorFunc.Call(err);
+        }
+        return false;
+    }
     auto ctx = epdf->Ctx();
     ScopedCritSec scope(&epdf->docLock);
 
@@ -17938,8 +17946,32 @@ static PdfPageOrderUndo* CapturePageContentInverse(EngineMupdf* e, PdfPageOrderU
     return inverse;
 }
 
-static void ApplyPageContent(EngineMupdf* e, PdfPageOrderUndo* op) {
+// Debug-only fault injection for page transaction tests. Release builds
+// compile this out so no test hook can affect shipped behavior.
+static bool PageEditFault(const char* point) {
+#ifndef NDEBUG
+    char spec[64]{};
+    if (GetEnvironmentVariableA("SUMATRA_TEST_PAGEEDIT_FAIL", spec, dimof(spec)) == 0) {
+        return false;
+    }
+    return strstr(spec, point) != nullptr;
+#else
+    (void)point;
+    return false;
+#endif
+}
+
+static void MarkPageEditRecoveryRequired(EngineMupdf* e, const char* where) {
+    e->modifiedPages = true;
+    e->pageEditRecoveryRequired = true;
+    logf("Page edit rollback failed at %s; original file overwrite disabled\n", where);
+}
+
+static void ApplyPageContent(EngineMupdf* e, PdfPageOrderUndo* op, bool rollback = false) {
     auto ctx = e->Ctx();
+    if (rollback && PageEditFault("rollback_fail")) {
+        fz_throw(ctx, FZ_ERROR_GENERIC, "Injected rollback failure");
+    }
     for (auto* snapshot : op->contents) {
         for (auto& entry : snapshot->entries) {
             if (entry.value) {
@@ -17951,7 +17983,7 @@ static void ApplyPageContent(EngineMupdf* e, PdfPageOrderUndo* op) {
     }
 }
 
-static void RefreshPageContentAfterEdit(EngineMupdf* e, const Vec<int>& pages) {
+static void RefreshPageContentAfterEdit(EngineMupdf* e, const Vec<int>& pages, bool markDirty = true) {
     auto ctx = e->Ctx();
     ScopedCritSec scope(&e->docLock);
     for (int pageNo : pages) {
@@ -17971,7 +18003,9 @@ static void RefreshPageContentAfterEdit(EngineMupdf* e, const Vec<int>& pages) {
         if (pageNo <= e->scannedPageCache.Size()) e->scannedPageCache.At(pageNo - 1) = 0;
     }
     InterlockedIncrement(&e->pageStructureVersion);
-    e->modifiedPdfToc = true;
+    if (markDirty) {
+        e->modifiedPdfToc = true;
+    }
 }
 
 static void ClearPageRedo(EngineMupdf* e) {
@@ -18013,8 +18047,14 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
         } else {
             ApplyPageContent(e, op);
         }
+        if (PageEditFault("apply_before_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before page edit commit");
+        }
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
+        if (PageEditFault("apply_after_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after page edit commit");
+        }
         committed = true;
     }
     fz_catch(ctx) {
@@ -18027,7 +18067,7 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
                 RestorePageOrder(e, inverse->pages);
                 RestorePageLabels(e, inverse->labels);
             } else {
-                ApplyPageContent(e, inverse);
+                ApplyPageContent(e, inverse, true);
             }
         }
         fz_catch(ctx) {
@@ -18036,7 +18076,7 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
         }
     }
     if (!committed) {
-        if (rollbackFailed) e->modifiedPages = true;
+        if (rollbackFailed) MarkPageEditRecoveryRequired(e, "ApplyPageEdit");
         return false;
     }
     e->modifiedPages = true;
@@ -18046,6 +18086,9 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
         for (auto* snapshot : op->contents) pages.Append(snapshot->pageIndex + 1);
     }
     fz_try(ctx) {
+        if (PageEditFault("apply_cache_refresh")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page cache refresh failure");
+        }
         if (op->contents.IsEmpty()) {
             ResetPageStructureCaches(e);
         } else {
@@ -18106,16 +18149,32 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
             map = pdf_new_graft_map(ctx, e->pdfdoc);
             int at = limitValue(insertAt, 0, desired.Size());
             if (sourcePages) {
-                for (int p : *sourcePages) PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, p - 1, at++);
+                for (int p : *sourcePages) {
+                    PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, p - 1, at++);
+                    if (PageEditFault("edit_after_first_graft")) {
+                        fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first graft");
+                    }
+                }
             } else {
                 int count = pdf_count_pages(ctx, source);
-                for (int i = 0; i < count; i++) PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
+                for (int i = 0; i < count; i++) {
+                    PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
+                    if (PageEditFault("edit_after_first_graft")) {
+                        fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first graft");
+                    }
+                }
             }
         }
         RemapPageLabels(e, order, source ? (sourcePages ? sourcePages->Size() : pdf_count_pages(ctx, source)) : 0,
                         limitValue(insertAt, 0, order.Size()));
+        if (PageEditFault("edit_before_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before page order commit");
+        }
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
+        if (PageEditFault("edit_after_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after page order commit");
+        }
         committed = true;
     }
     fz_always(ctx) {
@@ -18130,6 +18189,7 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
+                MarkPageEditRecoveryRequired(e, "EngineMupdfEditPageOrder");
             }
         }
         pdf_drop_graft_map(ctx, map);
@@ -18144,6 +18204,9 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         before = nullptr;
         ok = true;
         fz_try(ctx) {
+            if (PageEditFault("edit_cache_refresh")) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page structure cache refresh failure");
+            }
             ResetPageStructureCaches(e);
         }
         fz_catch(ctx) {
@@ -18162,6 +18225,11 @@ bool EngineMupdfCanUndoPageOrder(EngineBase* engine) {
 bool EngineMupdfCanRedoPageEdit(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
     return e && !e->pageOrderRedo.IsEmpty();
+}
+
+bool EngineMupdfPageEditRecoveryRequired(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    return e && e->pageEditRecoveryRequired;
 }
 
 static bool UndoOrRedoPageEdit(EngineMupdf* e, bool undo) {
@@ -18322,9 +18390,18 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
             int dstIndex = targetPages[i] - 1;
             ReplaceOnePageContent(ctx, e->pdfdoc, src, map, dstIndex, sourcePages[i] - 1, keys);
             changedPages.Append(dstIndex + 1);
+            if (i == 0 && PageEditFault("replace_after_first_graft")) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first replace graft");
+            }
+        }
+        if (PageEditFault("replace_before_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before replace commit");
         }
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
+        if (PageEditFault("replace_after_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after replace commit");
+        }
         committed = true;
     }
     fz_always(ctx) {
@@ -18333,12 +18410,13 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
                 if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
                 nesting = false;
                 if (before) {
-                    ApplyPageContent(e, before);
-                    RefreshPageContentAfterEdit(e, targetPages);
+                    ApplyPageContent(e, before, true);
+                    RefreshPageContentAfterEdit(e, targetPages, false);
                 }
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
+                MarkPageEditRecoveryRequired(e, "EngineMupdfReplacePages");
             }
         }
         pdf_drop_graft_map(ctx, map);
@@ -18354,6 +18432,9 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
         PushPageEdit(e, before);
         before = nullptr;
         fz_try(ctx) {
+            if (PageEditFault("replace_cache_refresh")) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page content cache refresh failure");
+            }
             RefreshPageContentAfterEdit(e, changedPages);
         }
         fz_catch(ctx) {
@@ -18415,9 +18496,18 @@ bool EngineMupdfRotatePages(EngineBase* engine, const Vec<int>& pages, int delta
             if (!page) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
             int cur = PdfNormRotateCw(pdf_dict_get_inheritable_int(ctx, page, PDF_NAME(Rotate)));
             pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), PdfNormRotateCw(cur + delta));
+            if (pageNo == pages[0] && PageEditFault("rotate_after_first_put")) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first rotation");
+            }
+        }
+        if (PageEditFault("rotate_before_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before rotation commit");
         }
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
+        if (PageEditFault("rotate_after_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after rotation commit");
+        }
         committed = true;
     }
     fz_always(ctx) {
@@ -18426,12 +18516,13 @@ bool EngineMupdfRotatePages(EngineBase* engine, const Vec<int>& pages, int delta
                 if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
                 nesting = false;
                 if (before) {
-                    ApplyPageContent(e, before);
-                    RefreshPageContentAfterEdit(e, pages);
+                    ApplyPageContent(e, before, true);
+                    RefreshPageContentAfterEdit(e, pages, false);
                 }
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
+                MarkPageEditRecoveryRequired(e, "EngineMupdfRotatePages");
             }
         }
     }
@@ -18444,6 +18535,9 @@ bool EngineMupdfRotatePages(EngineBase* engine, const Vec<int>& pages, int delta
     }
     PushPageEdit(e, before);
     fz_try(ctx) {
+        if (PageEditFault("rotate_cache_refresh")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected rotation cache refresh failure");
+        }
         RefreshPageContentAfterEdit(e, pages);
     }
     fz_catch(ctx) {
@@ -18485,9 +18579,18 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
             resources = nullptr;
             fz_drop_buffer(ctx, contents);
             contents = nullptr;
+            if (i == 0 && PageEditFault("blank_after_first_insert")) {
+                fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first blank page insert");
+            }
+        }
+        if (PageEditFault("blank_before_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before blank page commit");
         }
         pdf_end_operation(ctx, e->pdfdoc);
         nesting = false;
+        if (PageEditFault("blank_after_commit")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after blank page commit");
+        }
         committed = true;
     }
     fz_always(ctx) {
@@ -18502,6 +18605,7 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
             }
             fz_catch(ctx) {
                 fz_report_error(ctx);
+                MarkPageEditRecoveryRequired(e, "EngineMupdfInsertBlankPages");
             }
         }
         pdf_drop_obj(ctx, page);
@@ -18517,6 +18621,9 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
     }
     PushPageEdit(e, before);
     fz_try(ctx) {
+        if (PageEditFault("blank_cache_refresh")) {
+            fz_throw(ctx, FZ_ERROR_GENERIC, "Injected blank page cache refresh failure");
+        }
         ResetPageStructureCaches(e);
     }
     fz_catch(ctx) {

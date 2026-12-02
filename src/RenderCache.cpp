@@ -39,6 +39,18 @@ bool gConserveMemory = false;
 
 static DWORD WINAPI RenderCacheThread(LPVOID data);
 
+// Test/diagnostic hook: SUMATRA_TEST_LOG_RENDER=1 makes -log record every page
+// render duration, not just renders slower than 100 ms. Used by the engineering
+// performance report; harmless when the variable is absent.
+static bool ShouldLogAllRenders() {
+    static int state = -1;
+    if (state < 0) {
+        char value[8]{};
+        state = GetEnvironmentVariableA("SUMATRA_TEST_LOG_RENDER", value, dimof(value)) > 0 ? 1 : 0;
+    }
+    return state == 1;
+}
+
 static bool FixedPageUiUsesCustomRenderColors() {
     if (!gGlobalPrefs) {
         return false;
@@ -997,6 +1009,16 @@ bool RenderCache::WaitForRenderingComplete(DisplayModel* dm) {
     if (!dm) {
         return true;
     }
+#ifndef NDEBUG
+    // Test-only: simulate a render wait timeout. The page-edit worker must
+    // abort without touching the document and post a failure.
+    char timeoutValue[8]{};
+    if (GetEnvironmentVariableA("SUMATRA_TEST_RENDER_WAIT_TIMEOUT", timeoutValue, dimof(timeoutValue)) > 0) {
+        logf("WaitForRenderingComplete: test timeout injected for dm 0x%p\n", dm);
+        CancelRendering(dm);
+        return false;
+    }
+#endif
     CancelRendering(dm);
 
     // EPUB chapter layout can hold fz_try for tens of seconds. A 10s timeout
@@ -1144,9 +1166,9 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
             continue;
         }
         auto durMs = TimeSinceInMs(timeStart);
-        if (durMs > 100) {
+        if (durMs > 100 || ShouldLogAllRenders()) {
             auto path = engine->FilePath();
-            logfa("Slow rendering: %.2f ms, page: %d in '%s'\n", (float)durMs, req.pageNo, path);
+            logfa("RenderPage took %.2f ms, page: %d in '%s'\n", (float)durMs, req.pageNo, path);
         }
 
         req.bmp = bmp;

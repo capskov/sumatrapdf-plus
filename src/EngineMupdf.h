@@ -318,6 +318,10 @@ class EngineMupdf : public EngineBase {
     // Page order / content / rotation / insertion changed through the shared
     // page transaction. Needs a full rewrite on save, not the annotation path.
     bool modifiedPages = false;
+    // A page transaction failed and its inverse rollback also failed. The live
+    // page tree may be partially modified, so overwriting the original file is
+    // forbidden until the user saves a separate copy and reopens it.
+    bool pageEditRecoveryRequired = false;
     // Edited DOC/DOCX outline. When active, GetToc uses this instead of heading HTML.
     struct WordTocModel* wordToc = nullptr;
     // True after Deskew Page until Save (or all page deskews cleared). Not auto-saved.

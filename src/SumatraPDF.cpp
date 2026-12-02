@@ -7701,6 +7701,11 @@ void CloseWindow(MainWindow* win, bool quitIfLast, bool forceClose) {
         win->isBeingClosed = false;
         if (closingAll) {
             gEngineMupdfFastShutdown = false;
+            // CloseWindow hides the last window before the save prompt. If the
+            // user cancels, the process is still alive and the window must be
+            // visible again, otherwise it looks like a hidden zombie.
+            ShowWindow(win->hwndFrame, SW_SHOW);
+            SetForegroundWindow(win->hwndFrame);
         }
         for (auto& tab : win->Tabs()) {
             if (tab->AsFixed()) {

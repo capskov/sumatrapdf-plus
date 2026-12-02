@@ -349,6 +349,9 @@ bool EngineMupdfUndoPageOrder(EngineBase*);
 bool EngineMupdfCanUndoPageOrder(EngineBase*);
 bool EngineMupdfRedoPageEdit(EngineBase*);
 bool EngineMupdfCanRedoPageEdit(EngineBase*);
+// True when a failed page transaction could not be rolled back completely.
+// The original file must not be overwritten in this state.
+bool EngineMupdfPageEditRecoveryRequired(EngineBase*);
 
 // Replace page content in place (equal page count, same size and rotation).
 // targetPages and sourcePages are 1-based and must have the same length.

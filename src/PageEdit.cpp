@@ -7,6 +7,7 @@
 #include "utils/UITask.h"
 #include "utils/WinUtil.h"
 #include "utils/FileUtil.h"
+#include "utils/Log.h"
 
 #include "wingui/UIModels.h"
 #include "wingui/Layout.h"
@@ -249,6 +250,33 @@ static void PageEditRefresh(MainWindow* win, DisplayModel* dm, WindowTab* tab, i
     win->RedrawAll(true);
 }
 
+static void PageEditReportFailure(PageEditJob* job) {
+    const char* msg = _TRA("Unable to edit the selected pages.");
+    if (job->action == PageEditActReplace) {
+        switch (job->result) {
+            case kPageReplaceNotAvailable:
+                msg = _TRA("This document cannot be edited.");
+                break;
+            case kPageReplaceBadArgs:
+                msg = _TRA("The page ranges are not valid.");
+                break;
+            case kPageReplaceSourceError:
+                msg = _TRA("The source PDF could not be read (it may be encrypted).");
+                break;
+            case kPageReplaceSizeMismatch:
+                msg = "目标页和来源页的尺寸、方向及坐标变换必须一致。";
+                break;
+            default:
+                msg = "替换失败。请检查页面状态；如有异常，请勿覆盖原文件。";
+                break;
+        }
+    }
+    if (EngineMupdfPageEditRecoveryRequired(job->engine)) {
+        msg = "页面编辑失败且无法完整回滚。原文件已被锁定为不可覆盖；请另存为新文件并重新打开检查。";
+    }
+    MessageBoxWarning(job->win->hwndFrame, msg, _TRA("Pages"));
+}
+
 static void PageEditFinished(PageEditJob* job) {
     AutoDelete cleanup(job);
     if (!IsMainWindowValid(job->win)) return;
@@ -264,12 +292,23 @@ static void PageEditFinished(PageEditJob* job) {
         }
     }
     if (!tab) return;
+    logfa("PageEditFinished: action=%d ok=%d tab=%p current=%p dm=%p\n", (int)job->action, (int)job->ok,
+          (void*)tab, (void*)job->win->CurrentTab(), (void*)job->dm);
     job->dm->pauseRendering = job->paused;
     if (tab != job->win->CurrentTab()) {
         if (job->ok && job->action != PageEditActCopy && job->action != PageEditActCut) {
             gRenderCache->FreeForDisplayModel(job->dm);
             job->dm->RefreshPageStructure(job->gotoPage);
             tab->askedToSaveAnnotations = false;
+        }
+        // The owning tab is no longer visible. Do not silently swallow a failed
+        // transaction: the user can switch away while the worker is running and
+        // still needs to know that the original file must be checked.
+        if (!job->ok) {
+            PageEditReportFailure(job);
+            if (job->win->hwndSidebarThumbs) {
+                InvalidateRect(job->win->hwndSidebarThumbs, nullptr, FALSE);
+            }
         }
         return;
     }
@@ -290,27 +329,7 @@ static void PageEditFinished(PageEditJob* job) {
     }
 
     if (!job->ok) {
-        const char* msg = _TRA("Unable to edit the selected pages.");
-        if (job->action == PageEditActReplace) {
-            switch (job->result) {
-                case kPageReplaceNotAvailable:
-                    msg = _TRA("This document cannot be edited.");
-                    break;
-                case kPageReplaceBadArgs:
-                    msg = _TRA("The page ranges are not valid.");
-                    break;
-                case kPageReplaceSourceError:
-                    msg = _TRA("The source PDF could not be read (it may be encrypted).");
-                    break;
-                case kPageReplaceSizeMismatch:
-                    msg = "目标页和来源页的尺寸、方向及坐标变换必须一致。";
-                    break;
-                default:
-                    msg = "替换失败。请检查页面状态；如有异常，请勿覆盖原文件。";
-                    break;
-            }
-        }
-        MessageBoxWarning(job->win->hwndFrame, msg, _TRA("Pages"));
+        PageEditReportFailure(job);
     }
     if (!job->ok && job->win->hwndSidebarThumbs) {
         InvalidateRect(job->win->hwndSidebarThumbs, nullptr, FALSE);
@@ -320,6 +339,17 @@ static void PageEditFinished(PageEditJob* job) {
 
 static void PageEditWorker(PageEditJob* job) {
     EngineBase* engine = job->engine;
+#ifndef NDEBUG
+    // Test-only delay so lifecycle tests can close, switch or reload while the
+    // worker is still inside the page transaction. Not compiled into Release.
+    char delaySpec[32]{};
+    if (GetEnvironmentVariableA("SUMATRA_TEST_PAGEEDIT_DELAY_MS", delaySpec, dimof(delaySpec)) > 0) {
+        int delayMs = atoi(delaySpec);
+        if (delayMs > 0 && delayMs < 60000) {
+            Sleep((DWORD)delayMs);
+        }
+    }
+#endif
     if (job->action != PageEditActCopy && job->action != PageEditActCut &&
         !gRenderCache->WaitForRenderingComplete(job->dm)) {
         uitask::Post(MkFunc0<PageEditJob>(PageEditFinished, job), "PageEditFinished");
