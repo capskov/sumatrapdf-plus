@@ -32,20 +32,6 @@ bool PdfDarkModePagePerfOn() {
     return on == 1;
 }
 
-static PdfDocumentColorMode PdfDocumentColorModeFromString(const char* v) {
-    if (!v || !*v || str::EqI(v, "auto") || str::EqI(v, "smart")) {
-        return PdfDocumentColorMode::Auto;
-    }
-    // Legacy "theme"/"black" (old Match Theme) now uses smart follow-theme behavior.
-    if (str::EqI(v, "black") || str::EqI(v, "theme")) {
-        return PdfDocumentColorMode::Auto;
-    }
-    if (str::EqI(v, "light") || str::EqI(v, "original")) {
-        return PdfDocumentColorMode::Light;
-    }
-    return PdfDocumentColorMode::Auto;
-}
-
 static const char* PdfDocumentColorModeToString(PdfDocumentColorMode mode) {
     switch (mode) {
         case PdfDocumentColorMode::Black:
@@ -153,12 +139,8 @@ void SetPdfImageDarkStrategy(PdfImageDarkStrategy strategy) {
 }
 
 void SetPdfDocumentColorMode(PdfDocumentColorMode mode) {
-    if (mode < PdfDocumentColorMode::Auto || mode > PdfDocumentColorMode::Light) {
-        mode = PdfDocumentColorMode::Auto;
-    }
-    if (mode == PdfDocumentColorMode::Black) {
-        mode = PdfDocumentColorMode::Auto;
-    }
+    // Legacy UI commands may still call this setter. Persist only original.
+    mode = PdfDocumentColorMode::Light;
     if (!gGlobalPrefs) {
         return;
     }
