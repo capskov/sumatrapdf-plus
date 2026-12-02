@@ -354,6 +354,12 @@ void fz_remove_item(fz_context *ctx, fz_store_drop_fn *drop, void *key, const fz
 void fz_empty_store(fz_context *ctx);
 
 /**
+	Return the current total size (in bytes) of the items held in the
+	store. Diagnostic accessor; takes the alloc lock internally.
+*/
+size_t fz_store_size(fz_context *ctx);
+
+/**
 	Internal function used as part of the scavenging
 	allocator; when we fail to allocate memory, before returning a
 	failure to the caller, we try to scavenge space within the store

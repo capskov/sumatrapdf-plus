@@ -706,6 +706,19 @@ fz_empty_store(fz_context *ctx)
 	fz_unlock(ctx, FZ_LOCK_ALLOC);
 }
 
+size_t
+fz_store_size(fz_context *ctx)
+{
+	fz_store *store = ctx ? ctx->store : NULL;
+	size_t size;
+	if (store == NULL)
+		return 0;
+	fz_lock(ctx, FZ_LOCK_ALLOC);
+	size = store->size;
+	fz_unlock(ctx, FZ_LOCK_ALLOC);
+	return size;
+}
+
 fz_store *
 fz_keep_store_context(fz_context *ctx)
 {

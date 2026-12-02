@@ -18025,6 +18025,46 @@ static void ClearPageRedo(EngineMupdf* e) {
     e->pageOrderRedo.Reset();
 }
 
+// Opt-in memory diagnostics: set SUMATRA_TEST_MEM_TRACE=1 and run with
+// -log-to-file. After each committed page edit, dump the retained object
+// counts and the MuPDF store size so growth can be attributed to undo history,
+// page wrappers/display lists/text caches, or the store. Process private bytes
+// and GDI/handle counts are sampled externally and correlated by timestamp.
+static void LogPageEditMemStats(EngineMupdf* e, const char* tag) {
+    static int enabled = -1;
+    if (enabled == -1) {
+        char buf[8]{};
+        DWORD n = GetEnvironmentVariableA("SUMATRA_TEST_MEM_TRACE", buf, (DWORD)sizeof(buf));
+        enabled = (n > 0 && buf[0] == '1') ? 1 : 0;
+    }
+    if (!enabled) {
+        return;
+    }
+    int nPages = e->pages.Size();
+    int nDisplayList = 0;
+    int nSearchStext = 0;
+    int nDarkAnalysis = 0;
+    for (FzPageInfo* pi : e->pages) {
+        if (!pi) {
+            continue;
+        }
+        if (pi->displayList) {
+            nDisplayList++;
+        }
+        if (pi->searchStext) {
+            nSearchStext++;
+        }
+        if (pi->darkModeAnalysis) {
+            nDarkAnalysis++;
+        }
+    }
+    size_t storeBytes = fz_store_size(e->Ctx());
+    int xrefLen = e->pdfdoc ? pdf_xref_len(e->Ctx(), e->pdfdoc) : 0;
+    logfa("MEMTRACE %s undo=%d redo=%d pages=%d dl=%d stext=%d dark=%d store=%.2fMB xref=%d ver=%d\n", tag,
+          e->pageOrderUndo.Size(), e->pageOrderRedo.Size(), nPages, nDisplayList, nSearchStext, nDarkAnalysis,
+          (double)storeBytes / (1024.0 * 1024.0), xrefLen, e->pageStructureVersion);
+}
+
 static void PushPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
     auto ctx = e->Ctx();
     e->modifiedPages = true;
@@ -18036,6 +18076,7 @@ static void PushPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
         e->pageOrderUndo.RemoveAt(0);
     }
     e->pageOrderUndo.Append(op);
+    LogPageEditMemStats(e, "commit");
 }
 
 // Apply one history entry as a single transaction. The operation commit and
