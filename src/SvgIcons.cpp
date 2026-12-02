@@ -557,6 +557,11 @@ static const char* gIconLink =
   <path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" />
 </svg>)";
 
+static const char* gIconPageExtract =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1.3" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 4H5V20H12M9 12H21M17 8L21 12L17 16" />
+</svg>)";
+
 static const char* gIconTrash =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
@@ -737,6 +742,7 @@ static const char* gIcons[] = {
     gIconLocateToc,
     gIconLayoutFacing,
     gIconEpubParagraphLayout,
+    gIconPageExtract,
 };
 // clang-format on
 
