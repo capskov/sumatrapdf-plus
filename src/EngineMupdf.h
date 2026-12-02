@@ -322,6 +322,9 @@ class EngineMupdf : public EngineBase {
     // page tree may be partially modified, so overwriting the original file is
     // forbidden until the user saves a separate copy and reopens it.
     bool pageEditRecoveryRequired = false;
+    // Set when the user keeps unsaved edits after an external file change.
+    // Never overwrite that path from this stale engine; reopening clears it.
+    volatile LONG externalSaveConflict = 0;
     // Edited DOC/DOCX outline. When active, GetToc uses this instead of heading HTML.
     struct WordTocModel* wordToc = nullptr;
     // True after Deskew Page until Save (or all page deskews cleared). Not auto-saved.
