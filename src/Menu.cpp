@@ -263,11 +263,6 @@ static MenuDef menuDefView[] = {
         _TRN("Show &Pages Continuously"),
         CmdToggleContinuousView,
     },
-    // TODO: "&Inverse Reading Direction" (since some Mangas might be read left-to-right)?
-    {
-        _TRN("Man&ga Mode"),
-        CmdToggleMangaMode,
-    },
     {
         kMenuSeparator,
         0,
@@ -1670,7 +1665,7 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, UINT_PTR cmdId) {
     }
 
     remove |= (ctx->tab && ctx->tab->AsChm() && cmdIdInList(removeIfChm));
-    remove |= (!ctx->isCbx && (cmdId == CmdToggleMangaMode));
+    remove |= (cmdId == CmdToggleMangaMode);
     remove |= (ctx->isImageCollection && (cmdId == CmdDocumentExtractText));
     bool isEbookAnnotationCommand =
         ctx->supportsEbookAnnotations &&
@@ -2000,12 +1995,6 @@ void MenuUpdateDisplayMode(MainWindow* win) {
     CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
 
-    DisplayModel* dm = win->AsFixed();
-    if (dm && win->CurrentTab()) {
-        bool mangaMode = dm->GetDisplayR2L();
-        MenuSetChecked(win->menu, CmdToggleMangaMode, mangaMode);
-        MenuSetEnabled(win->menu, CmdToggleMangaMode, !IsSingle(displayMode));
-    }
 }
 
 static void MenuUpdateStateForWindow(MainWindow* win) {
