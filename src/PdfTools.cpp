@@ -36,6 +36,7 @@
 #include "AppSettings.h"
 #include "CaptionGlyphs.h"
 #include "PdfPageAdjustment.h"
+#include "PageEdit.h"
 #include "PdfAdjustmentGeometry.h"
 #include "PdfAdjustmentTrackbar.h"
 #include "PdfDarkMode.h"
@@ -1162,47 +1163,6 @@ static bool ParseDeletePages(const char* s, int pageCount, Vec<int>& pagesToDele
     return true;
 }
 
-// Build the page range string of pages to KEEP (complement of pagesToDelete).
-static TempStr BuildKeepPagesRange(int pageCount, const Vec<int>& pagesToDelete) {
-    StrBuilder s;
-    int delIdx = 0;
-    int rangeStart = -1;
-    int rangeEnd = -1;
-    for (int p = 1; p <= pageCount; p++) {
-        bool shouldDelete = (delIdx < pagesToDelete.Size() && pagesToDelete[delIdx] == p);
-        if (shouldDelete) {
-            delIdx++;
-            if (rangeStart != -1) {
-                if (s.Size() > 0) {
-                    s.AppendChar(',');
-                }
-                if (rangeStart == rangeEnd) {
-                    s.AppendFmt("%d", rangeStart);
-                } else {
-                    s.AppendFmt("%d-%d", rangeStart, rangeEnd);
-                }
-                rangeStart = -1;
-            }
-        } else {
-            if (rangeStart == -1) {
-                rangeStart = p;
-            }
-            rangeEnd = p;
-        }
-    }
-    if (rangeStart != -1) {
-        if (s.Size() > 0) {
-            s.AppendChar(',');
-        }
-        if (rangeStart == rangeEnd) {
-            s.AppendFmt("%d", rangeStart);
-        } else {
-            s.AppendFmt("%d-%d", rangeStart, rangeEnd);
-        }
-    }
-    return str::DupTemp(s.Get());
-}
-
 // Format a sorted list of page numbers as a compact range string (e.g. "1-3,5,7-10").
 static TempStr FormatPageRange(const Vec<int>& pages) {
     StrBuilder s;
@@ -1258,12 +1218,6 @@ static void PdfDeletePageOnBrowse(PdfDeletePageDialog* dlg) {
 }
 
 static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
-    char destPath[MAX_PATH + 1]{};
-    GetWindowTextA(dlg->hwndDestEdit, destPath, MAX_PATH);
-    if (str::IsEmpty(destPath)) {
-        return;
-    }
-
     char pages[256]{};
     GetWindowTextA(dlg->hwndPagesEdit, pages, dimof(pages) - 1);
 
@@ -1275,16 +1229,24 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
         return;
     }
 
-    TempStr pageRange;
-    if (dlg->isExtract) {
-        // for extract: pass the specified pages directly to pdfclean
-        pageRange = FormatPageRange(parsedPages);
-    } else {
-        // for delete: pass the complement (pages to keep) to pdfclean
-        pageRange = BuildKeepPagesRange(dlg->pageCount, parsedPages);
+    if (!dlg->isExtract) {
+        // Delete the pages in the open document through the shared page
+        // transaction, so it can be undone and saved like thumbnail edits.
+        MainWindow* win = dlg->win;
+        DestroyWindow(dlg->hwnd);
+        PageEditDelete(win, parsedPages);
+        return;
     }
 
-    const char* op = dlg->isExtract ? "extract" : "delete";
+    char destPath[MAX_PATH + 1]{};
+    GetWindowTextA(dlg->hwndDestEdit, destPath, MAX_PATH);
+    if (str::IsEmpty(destPath)) {
+        return;
+    }
+
+    TempStr pageRange = FormatPageRange(parsedPages);
+
+    const char* op = "extract";
     logf("PdfDeletePageDoIt: %s pages '%s' from '%s' to '%s', range for pdfclean: %s\n", op, pages, dlg->srcPath,
          destPath, pageRange);
 
@@ -1303,9 +1265,8 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
         StartLoadDocument(&args);
     } else {
         logf("PdfDeletePageDoIt: pdfclean_main failed with %d for %s\n", res, op);
-        const char* msg =
-            dlg->isExtract ? "Failed to extract pages from PDF file." : "Failed to delete pages from PDF file.";
-        const char* title = dlg->isExtract ? _TRA("Extract Pages From PDF") : _TRA("Delete Pages From PDF");
+        const char* msg = "Failed to extract pages from PDF file.";
+        const char* title = _TRA("Extract Pages From PDF");
         MessageBoxWarning(dlg->hwnd, msg, title);
     }
 }
@@ -1415,7 +1376,7 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialP
     DlgMetrics m = GetDlgMetrics(win->hwndFrame, dlg->hFont);
     int minW = DpiScale(win->hwndFrame, 500);
     int dlgW = CalcDlgWidth(win->hwndFrame, dlg->hFont, tab->filePath, minW, m.padding);
-    int dlgH = CalcDlgHeight(win->hwndFrame, m, 4);
+    int dlgH = CalcDlgHeight(win->hwndFrame, m, isExtract ? 4 : 3);
 
     HINSTANCE h = GetModuleHandleW(nullptr);
     WCHAR* dlgTitle = isExtract ? _TRW("Extract Pages From PDF") : _TRW("Delete Pages From PDF");
@@ -1439,17 +1400,20 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialP
     SendMessageW(dlg->hwndPathLabel, WM_SETFONT, (WPARAM)dlg->hFont, TRUE);
     y += m.rowH + m.rowGap;
 
-    // row 2: dest edit + browse button
-    TempStr destPath = MakeUniqueFilePathTemp(tab->filePath);
-    dlg->hwndDestEdit =
-        CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, ToWStrTemp(destPath), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, x, y,
-                        w - m.browseW - m.btnGap, m.rowH, hwnd, nullptr, h, nullptr);
-    SendMessageW(dlg->hwndDestEdit, WM_SETFONT, (WPARAM)dlg->hFont, TRUE);
+    // row 2: destination edit + browse button (extract only; delete edits the
+    // open document in memory and is saved with the normal save command)
+    if (isExtract) {
+        TempStr destPath = MakeUniqueFilePathTemp(tab->filePath);
+        dlg->hwndDestEdit =
+            CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, ToWStrTemp(destPath), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, x,
+                            y, w - m.browseW - m.btnGap, m.rowH, hwnd, nullptr, h, nullptr);
+        SendMessageW(dlg->hwndDestEdit, WM_SETFONT, (WPARAM)dlg->hFont, TRUE);
 
-    dlg->hwndBrowseBtn = CreateWindowExW(0, L"BUTTON", L"...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, x + w - m.browseW,
-                                         y, m.browseW, m.rowH, hwnd, nullptr, h, nullptr);
-    SendMessageW(dlg->hwndBrowseBtn, WM_SETFONT, (WPARAM)dlg->hFont, TRUE);
-    y += m.rowH + m.rowGap;
+        dlg->hwndBrowseBtn = CreateWindowExW(0, L"BUTTON", L"...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                                             x + w - m.browseW, y, m.browseW, m.rowH, hwnd, nullptr, h, nullptr);
+        SendMessageW(dlg->hwndBrowseBtn, WM_SETFONT, (WPARAM)dlg->hFont, TRUE);
+        y += m.rowH + m.rowGap;
+    }
 
     // row 3: pages label + pages edit + total pages label
     // offset static labels to align with text inside edit control (same as input path label)
