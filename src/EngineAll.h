@@ -343,7 +343,8 @@ Annotation* EngineGetAnnotationAtPos(EngineBase*, int pageNo, PointF pos, Annota
 
 // Page structure edits stay in memory; all page numbers are 1-based.
 ByteSlice EngineMupdfCopyPages(EngineBase*, const Vec<int>& pages);
-bool EngineMupdfEditPageOrder(EngineBase*, const Vec<int>& order, ByteSlice paste, int insertAt);
+bool EngineMupdfEditPageOrder(EngineBase*, const Vec<int>& order, ByteSlice paste, int insertAt,
+                              const Vec<int>* sourcePages = nullptr);
 bool EngineMupdfUndoPageOrder(EngineBase*);
 bool EngineMupdfCanUndoPageOrder(EngineBase*);
 bool EngineMupdfRedoPageEdit(EngineBase*);
