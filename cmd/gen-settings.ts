@@ -626,7 +626,7 @@ const fileSettings: Field[] = [
   mkField(
     "SidebarView",
     Str,
-    "bookmarks",
+    "thumbnails",
     "which sidebar view was showing for this document: bookmarks, thumbnails, or favorites",
   ),
   mkField("SidebarVisibilityManual", Bool, false, "sidebar visibility was set manually for this file"),
@@ -798,7 +798,7 @@ const globalPrefs: Field[] = [
     mkField(
       "DefaultDisplayMode",
       Str,
-      "automatic",
+      "single page",
       "how pages should be laid out by default, needs to be synchronized with " +
         "DefaultDisplayMode after deserialization and before serialization",
     ),
@@ -957,7 +957,7 @@ const globalPrefs: Field[] = [
     mkField(
       "AutoOcrScanPages",
       Bool,
-      true,
+      false,
       "if true, automatically OCR scanned pages with little or no text so they can be selected and searched. Models live in {exedir}/ocr/",
     ),
     "3.8",
@@ -1143,7 +1143,7 @@ const globalPrefs: Field[] = [
   mkField("LightWarmBrightness", Int, 100, "Light-Warm interface and paper brightness from 65 to 100"),
   mkField("LightCustomColor", Int, 12949088, "base color for the custom light theme, stored as a Windows COLORREF"),
   setDoc(
-    setVersion(mkField("Theme", Str, "", "the name of the theme to use"), "3.5"),
+    setVersion(mkField("Theme", Str, "Light-White", "the name of the theme to use"), "3.5"),
     "Valid themes: Light-Warm, Light-White, System, Dark-Dracula, Dark-Black",
   ),
   setDoc(
@@ -1151,7 +1151,7 @@ const globalPrefs: Field[] = [
     "Valid dark themes: Dark-Dracula, Dark-Black",
   ),
   setDoc(
-    setVersion(mkField("LastLightTheme", Str, "Light-Warm", "the light theme to use when toggling from dark mode"), "3.7"),
+    setVersion(mkField("LastLightTheme", Str, "Light-White", "the light theme to use when toggling from dark mode"), "3.7"),
     "Valid light themes: Light-Warm, Light-White",
   ),
   setDoc(
@@ -1159,7 +1159,7 @@ const globalPrefs: Field[] = [
       mkField(
         "DocumentColorMode",
         Str,
-        "theme",
+        "original",
         "document color mode for readable formats (PDF, EPUB, MOBI, CHM, XPS, DjVu, Markdown, etc.): " +
           "original (publisher colors unchanged) or theme (match current UI theme)",
       ),
