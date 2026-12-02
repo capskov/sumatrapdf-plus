@@ -37,6 +37,7 @@
 #include "Commands.h"
 #include "AppDialogTheme.h"
 #include "PageEdit.h"
+#include "EditAnnotations.h"
 
 // Page clipboard format is shared with the thumbnail sidebar.
 static UINT PageClipboardFormat() {
@@ -374,8 +375,9 @@ static void PageEditWorker(PageEditJob* job) {
 static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     if (!PageEditAvailable(win)) { delete job; return; }
     bool mutates = job->action != PageEditActCopy && job->action != PageEditActCut;
-    if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
     WindowTab* tab = win->CurrentTab();
+    if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
+    if (!IsMainWindowValid(win) || win->pageEditInProgress || win->CurrentTab() != tab) { delete job; return; }
     EngineBase* engine = tab->GetEngine();
     job->tab = tab;
     job->dm = tab->AsFixed();
@@ -387,12 +389,20 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     job->gotoPage = std::max(1, job->gotoPage);
 
     AbortFinding(win, true, true, true);
+    if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->AsFixed() != job->dm) { delete job; return; }
     SendMessageW(win->hwndFrame, WM_COMMAND, CmdStopReadAloud, 0);
     DeleteSelectionToolbar(win);
     DeleteOldSelectionInfo(win, true);
     win->annotationUnderCursor = nullptr;
     win->linkOnLastButtonDown = nullptr;
     win->imageDragElement = nullptr;
+    if (mutates) {
+        EndFreeTextInPlaceEditForTab(tab, true);
+        CloseAndDeleteEditAnnotationsWindow(tab);
+        tab->selectedAnnotation = nullptr;
+        ClearPdfDeletedAnnotCovers(tab);
+        ClearPdfMarkupOverlays(tab);
+    }
 
     if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->AsFixed() != job->dm) {
         delete job;
