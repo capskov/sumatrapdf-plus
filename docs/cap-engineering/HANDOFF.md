@@ -14,20 +14,35 @@
 - 2026-12-02 本轮已在 Windows 本机完成首次真实构建：VS2022 v143 + Windows SDK 10.0.22621 + Bun + Rust（清华镜像）。`bun ./cmd/build.ts` 通过，产物 `out\dbg64\SumatraPDF-Plus.exe`。尚未执行完整回归、性能基准或 Release 打包；以下“已实现”均以源码与冒烟启动为准，不代表全部场景通过。
 - GitHub Issues 当前禁用（创建返回 410），因此开发任务、状态和交接以仓库 Markdown 为准；不要误报 Issue 已发布。
 
-## 1.1 本轮实际进展（2026-12-02）
+## 1.1 本轮实际进展（2026-12-02，截至 `1f3938001`）
 
-已实现并通过编译/启动冒烟：
+已实现、构建并完成交互验证：
 
-- 构建兼容：`cmd/build.ts` 从只探测 VS2026 改为 `detectVisualStudio()`（优先 VS2022，其次 VS2026），适配 v143 工程。
-- 页面编辑引擎（`src/EngineMupdf.cpp/.h`）：新增原地替换页内容（`EngineMupdfReplacePages`）、永久旋转（`EngineMupdfRotatePages`）、插入空白页（`EngineMupdfInsertBlankPages`）、外部 PDF 页数读取；统一 undo/redo 历史，页序与页面内容快照共用一个 32 条上限的事务栈，新编辑清空 redo。
+- 构建兼容：`cmd/build.ts` 从只探测 VS2026 改为 `detectVisualStudio()`（优先 VS2022，其次 VS2026），适配 v143 工程。Debug 用 `bun ./cmd/build.ts`；Release 用 MSBuild `/t:SumatraPDF /p:Configuration=Release /p:Platform=x64`。整个解决方案 Release 会因 `PdfPreview.vcxproj` 缺符号失败，不影响主程序。
+- 页面编辑引擎（`src/EngineMupdf.cpp/.h`）：原地替换页内容（`EngineMupdfReplacePages`）、永久旋转（`EngineMupdfRotatePages`）、插入空白页（`EngineMupdfInsertBlankPages`）、外部 PDF 页数读取；页序与页面内容快照共用一个 32 条上限的 undo 栈，新增 redo 栈，新编辑清空 redo。
 - 替换语义：等页数、目标/来源有效尺寸差 >2pt 或归一化 `/Rotate` 不同即拒绝；按 Contents/Resources/MediaBox/CropBox/Rotate/Group/UserUnit 等键 graft，保留目标 `/Parent` 与 `/Annots`，不做栅格化。
 - 共享控制器（`src/PageEdit.cpp/.h`）：异步 `PageEditJob` 统一删除/撤销/重做/旋转/插入/复制/剪切/替换入口；完成回调统一刷新渲染缓存、页面结构、目录、页码、工具栏、缩略图并重绘；启动前暂停渲染、取消查找/渲染并禁用窗口。
+- 删除路径统一：`PdfTools.cpp` 的删除对话框不再走 `pdfclean` 输出新文件，改为解析范围后调用 `PageEditDelete()` 内存事务；提取仍按用户指定位置输出独立 PDF。删除前保留二次确认。
+- **保存修复（`1f3938001`）**：页面事务此前没有置脏，且 MuPDF 增量保存未启用 journal，会出现“UI 已改、磁盘仍是旧页面树”。新增 `EngineMupdf::modifiedPages`，在 `PushPageEdit()` 与撤销/重做提交后置位；`HasUnsavedPdfChanges/HasUnsavedAnnotations` 纳入该标志；有页面事务时强制 `do_incremental=0`、`do_garbage=1` 完整重写。保存成功后清标志。
 - 命令与入口：新增 `CmdUndoPageEdit`、`CmdRedoPageEdit`、`CmdPdfInsertPages`、`CmdPdfReplacePages`、`CmdPdfRotatePagesLeft/Right`、`CmdPdfInsertBlankPage`；阅读右键与缩略图右键已接入；Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z。
-- 工具栏：9 个“图标 + 中文短标签”按钮（打开/保存/撤销/重做/删除/提取/插入/替换/旋转），修复 Win32 工具栏 `BTNS_SHOWTEXT` 必须使用字符串池索引的问题；自绘文本；窄窗口溢出优先级调整为优先保留撤销/重做/删除/提取/旋转，插入/替换先进入溢出菜单。
-- GUI 冒烟：默认缩略图侧栏、蓝色选中、灰蓝主题、宽/窄窗口工具栏均已截图验证（本地 `build-logs/`，不提交）。
-- 合成测试数据：`tests/gen_pageedit_testdata.py` 生成 6 页 base（含书签/内部链接/横纵页/矢量线/可搜索文字）、3 页 source、3 页尺寸不匹配样本及 300 页 CAD 风格性能样本。
+- 工具栏：9 个“图标 + 中文短标签”按钮（打开/保存/撤销/重做/删除/提取/插入/替换/旋转），修复 Win32 工具栏 `BTNS_SHOWTEXT` 必须使用字符串池索引；自绘文本；窄窗口优先保留撤销/重做/删除/提取/旋转，插入/替换进入溢出菜单。
+- 性能/精简第一批：默认 Light + 原稿色时 `RenderCache` 不再每 tile 构建 `DarkModeProfile`；打开/翻页/恢复旧配置均不自动 OCR（`EnableAutoOcrIfTextlessScanPdf` 直接返回 false，恢复 `autoOcrOn` 置 false）；AI 聊天、AI 自动目录、划词翻译、离线词典、朗读从菜单/右键/命令面板统一移除，`EnableAskAI`/`EnableInlineTranslate` 默认 false。
+- 测试数据：`tests/gen_pageedit_testdata.py` 生成 6 页 base（书签/内部链接/横纵页/矢量线/可搜索文字）、3 页 source、尺寸不匹配样本及 300 页 CAD 风格性能样本。
+- 交付物：`dist/SumatraPDF-Plus-Engineering-V1.0-x64/`（Release exe + fonts/opencc/ocr + GPL/AUTHORS + README/VERSION）与同名 zip；测试报告 [TEST-REPORT-V1.0.md](TEST-REPORT-V1.0.md)；性能报告 [PERFORMANCE-V1.0.md](PERFORMANCE-V1.0.md)。界面与运行截图在本地 `build-logs/`（未提交）。
 
-尚未完成（继续按 HANDOFF 顺序推进）：替换/撤销/重做的真实交互回归；两套删除/提取路径（PdfTools 文件输出与内存事务）统一；模块精简；OCR 自动路径彻底关闭；缓存/线程实测；Release 便携包、性能对比报告。
+主要新增提交：
+- `ec09fba32`：统一页面事务、原地替换、标签工具栏
+- `9456756f8`：默认原稿色快路径、自动 OCR 关闭
+- `939c0ffd1`：删除对话框改内存事务
+- `9e99671d4`：AI/翻译/词典/朗读入口移除、默认关闭
+- `1f3938001`：页面事务保存修复（完整重写）
+
+仍未完成：
+- 模块源码/第三方依赖的物理删除；漫画专用模式未系统移除。
+- 加密、只读、文件占用、数字签名提示、多标签并发、后台任务中关闭文档的回归。
+- 200–500 页真实图纸的首屏/翻页/跳页/缩放/缩略图滚动/P95；DPI 125/150/200%；深色 GUI；MuPDF store budget 实测。
+- 页面替换不同尺寸/不同旋转的第二版兼容。
+
 
 ## 2. 已提交改动清单
 
