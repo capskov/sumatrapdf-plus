@@ -152,7 +152,7 @@ TempStr FormatPdfPageListTemp(const Vec<int>& pages) {
 }
 
 bool PageEditAvailable(MainWindow* win) {
-    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return false;
+    if (!win || win->pageEditInProgress || !win->IsDocLoaded() || !win->AsFixed()) return false;
     return EngineMupdfCanEditPdfToc(win->AsFixed()->GetEngine());
 }
 
@@ -197,12 +197,21 @@ struct PageEditJob {
     ~PageEditJob() {
         data.Free();
         clipboard.Free();
-        engine->Release();
+        if (engine) engine->Release();
     }
 };
 
+bool PageEditConfirmSignature(MainWindow* win) {
+    if (!win || !win->CurrentTab()) return false;
+    auto* tab = win->CurrentTab();
+    if (!EngineMupdfPdfHasSignatures(tab->GetEngine())) return true;
+    return AppMessageBoxW(win->hwndFrame,
+                         L"本 PDF 含有数字签名。页面编辑及完整重写保存可能使签名失效。是否继续？",
+                         L"数字签名 PDF", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
 static bool PageEditValidate(MainWindow* win, bool needsOcrSafe) {
-    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return false;
+    if (!win || win->pageEditInProgress || !win->IsDocLoaded() || !win->AsFixed()) return false;
     EngineBase* engine = win->AsFixed()->GetEngine();
     if (!EngineMupdfCanEditPdfToc(engine)) {
         MessageBoxWarning(win->hwndFrame, _TRA("The current document cannot be edited."), _TRA("Pages"));
@@ -242,14 +251,36 @@ static void PageEditRefresh(MainWindow* win, DisplayModel* dm, WindowTab* tab, i
 static void PageEditFinished(PageEditJob* job) {
     AutoDelete cleanup(job);
     if (!IsMainWindowValid(job->win)) return;
+    job->win->pageEditInProgress = false;
     if (job->ownerEnabled && IsWindow(job->owner)) EnableWindow(job->owner, TRUE);
-    WindowTab* tab = job->win->CurrentTab();
-    if (tab != job->tab || !tab || tab->AsFixed() != job->dm) return;
+    // A tab may cease to be current while remaining alive. Restore its own
+    // model before deciding whether to touch current-window UI.
+    WindowTab* tab = nullptr;
+    for (WindowTab* candidate : job->win->Tabs()) {
+        if (candidate == job->tab && candidate->AsFixed() == job->dm && candidate->GetEngine() == job->engine) {
+            tab = candidate;
+            break;
+        }
+    }
+    if (!tab) return;
     job->dm->pauseRendering = job->paused;
+    if (tab != job->win->CurrentTab()) {
+        if (job->ok && job->action != PageEditActCopy && job->action != PageEditActCut) {
+            gRenderCache->FreeForDisplayModel(job->dm);
+            job->dm->RefreshPageStructure(job->gotoPage);
+            tab->askedToSaveAnnotations = false;
+        }
+        return;
+    }
 
     if (job->action == PageEditActCopy || job->action == PageEditActCut) {
         if (job->ok) {
             job->ok = WritePageClipboardData(job->win->hwndFrame, job->clipboard);
+        }
+        if (job->ok && job->action == PageEditActCut) {
+            // Only remove pages after the clipboard owns the copied PDF.
+            PageEditDelete(job->win, job->pages);
+            return;
         }
     }
 
@@ -285,6 +316,11 @@ static void PageEditFinished(PageEditJob* job) {
 
 static void PageEditWorker(PageEditJob* job) {
     EngineBase* engine = job->engine;
+    if (job->action != PageEditActCopy && job->action != PageEditActCut &&
+        !gRenderCache->WaitForRenderingComplete(job->dm)) {
+        uitask::Post(MkFunc0<PageEditJob>(PageEditFinished, job), "PageEditFinished");
+        return;
+    }
     switch (job->action) {
         case PageEditActUndo:
             job->ok = EngineMupdfUndoPageOrder(engine);
@@ -307,12 +343,9 @@ static void PageEditWorker(PageEditJob* job) {
             break;
         case PageEditActCut:
             job->clipboard = EngineMupdfCopyPages(engine, job->pages);
-            if (!job->clipboard.size()) break;
-            gRenderCache->WaitForRenderingComplete(job->dm);
-            job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
+            job->ok = job->clipboard.size() > 0;
             break;
         case PageEditActDelete:
-            gRenderCache->WaitForRenderingComplete(job->dm);
             job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
             break;
         case PageEditActInsert: {
@@ -320,7 +353,6 @@ static void PageEditWorker(PageEditJob* job) {
             ByteSlice imported = EngineMupdfImportPageData(engine, source);
             source.Free();
             if (!imported.size()) break;
-            gRenderCache->WaitForRenderingComplete(job->dm);
             job->ok = EngineMupdfEditPageOrder(engine, job->order, imported, job->at, &job->sourcePages);
             imported.Free();
             break;
@@ -331,7 +363,6 @@ static void PageEditWorker(PageEditJob* job) {
                 job->result = kPageReplaceSourceError;
                 break;
             }
-            gRenderCache->WaitForRenderingComplete(job->dm);
             job->result = EngineMupdfReplacePages(engine, job->pages, job->data, job->sourcePages);
             job->ok = job->result == kPageReplaceOk;
             break;
@@ -341,6 +372,9 @@ static void PageEditWorker(PageEditJob* job) {
 }
 
 static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
+    if (!PageEditAvailable(win)) { delete job; return; }
+    bool mutates = job->action != PageEditActCopy && job->action != PageEditActCut;
+    if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
     WindowTab* tab = win->CurrentTab();
     EngineBase* engine = tab->GetEngine();
     job->tab = tab;
@@ -360,6 +394,11 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     win->linkOnLastButtonDown = nullptr;
     win->imageDragElement = nullptr;
 
+    if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->AsFixed() != job->dm) {
+        delete job;
+        return;
+    }
+    win->pageEditInProgress = true;
     job->paused = job->dm->pauseRendering;
     job->dm->pauseRendering = true;
     job->ownerEnabled = IsWindowEnabled(job->owner);
