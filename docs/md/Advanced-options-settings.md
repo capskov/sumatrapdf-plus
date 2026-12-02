@@ -41,7 +41,7 @@ CustomScreenDPI = 0
 
 ; default layout of pages. valid values: automatic, single page, facing, book
 ; view, continuous, continuous facing, continuous book view
-DefaultDisplayMode = automatic
+DefaultDisplayMode = single page
 
 ; default zoom. valid values: fit page, fit width, fit content or percent like
 ; 100%
@@ -138,7 +138,7 @@ EnableDoubleClickWordLookup = true
 ; if true, automatically OCR scanned pages with little or no text so they can be
 ; selected and searched. Models live in {exedir}/ocr/ (introduced in version
 ; 3.8)
-AutoOcrScanPages = true
+AutoOcrScanPages = false
 
 ; if true, overwrite the current PDF after Recognize All Scanned Pages and after
 ; extracting bookmarks (introduced in version 3.8)
@@ -190,11 +190,11 @@ AiChatUseDeepSeekInsteadOfDoubao = false
 
 ; if false, hide Ask AI (online chat) in the selection toolbar, context menu,
 ; and command palette (introduced in version 3.7)
-EnableAskAI = true
+EnableAskAI = false
 
 ; if false, hide Translate in the selection toolbar, context menu, and command
 ; palette (introduced in version 3.7)
-EnableInlineTranslate = true
+EnableInlineTranslate = false
 
 ; Volcengine Translate access key (Access Key ID); stored DPAPI-protected when
 ; possible (introduced in version 3.7)
@@ -275,17 +275,17 @@ LightCustomColor = 12949088
 
 ; Valid themes: Light-Warm, Light-White, System, Dark-Dracula, Dark-Black
 ; (introduced in version 3.5)
-Theme = 
+Theme = Light-White
 
 ; Valid dark themes: Dark-Dracula, Dark-Black (introduced in version 3.7)
 LastDarkTheme = Dark-Dracula
 
 ; Valid light themes: Light-Warm, Light-White (introduced in version 3.7)
-LastLightTheme = Light-Warm
+LastLightTheme = Light-White
 
 ; Valid values: original, theme. Legacy aliases smart, auto, black, light are
 ; still accepted on load. (introduced in version 3.7)
-DocumentColorMode = theme
+DocumentColorMode = original
 
 ; Valid values: auto (classify each image), original (draw image pixels
 ; unchanged), simple (map white paper to the theme background and black ink to
@@ -874,7 +874,7 @@ FileStates [
 
     ; which sidebar view was showing for this document: bookmarks, thumbnails,
     ; or favorites
-    SidebarView = bookmarks
+    SidebarView = thumbnails
 
     ; sidebar visibility was set manually for this file
     SidebarVisibilityManual = false

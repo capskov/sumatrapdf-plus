@@ -1564,6 +1564,34 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, UINT_PTR cmdId) {
     CommandVisibility visibility = GetCommandVisibility((int)cmdId, appCtx, CommandSurface::Menu);
     bool centralizedRemove = CommandShouldRemove(visibility);
     bool centralizedDisable = CommandShouldDisable(visibility);
+    // Engineering build: AI chat / auto TOC, machine translation, offline
+    // dictionary and read-aloud are not part of the product. Remove them from
+    // every menu and context menu even if an old settings file enables them.
+    switch ((int)cmdId) {
+        case CmdOpenAskAi:
+        case CmdAnalyzeSelectionWithDoubao:
+        case CmdCaptureRegionForAskAi:
+        case CmdAiRecognizePdfToc:
+        case CmdTranslateSelection:
+        case CmdTranslateSelectionWithGoogle:
+        case CmdTranslateSelectionWithDeepL:
+        case CmdLookupSelection:
+        case CmdToggleDoubleClickWordLookup:
+        case CmdReadAloud:
+        case CmdPauseReadAloud:
+        case CmdContinueReadAloud:
+        case CmdStopReadAloud:
+        case CmdReadAloudFromTopPage:
+        case CmdReadAloudFromCursor:
+        case CmdReadAloudSelection:
+        case CmdReadAloudSettings:
+        case CmdReadAloudSystemVoice:
+        case CmdReadAloudOfflineVoice:
+        case CmdReadAloudEdgeVoice:
+            centralizedRemove = true;
+            centralizedDisable = false;
+            break;
+    }
     if (!gGlobalPrefs->enableAskAI && (cmdId == CmdAnalyzeSelectionWithDoubao || cmdId == CmdOpenAskAi)) {
         centralizedRemove = true;
     }

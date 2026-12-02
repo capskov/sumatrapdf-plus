@@ -904,19 +904,19 @@ static const FieldInfo gSizeFields[] = {
 static const StructInfo gSizeInfo = {sizeof(Size), 2, gSizeFields, "Dx\0Dy"};
 
 static const FieldInfo gFixedPageUIFields[] = {
-    {offsetof(FixedPageUI, textColor), SettingType::Color, (intptr_t)"#000000", "文字颜色"},
-    {offsetof(FixedPageUI, backgroundColor), SettingType::Color, (intptr_t)"#ffffff", "页面底色"},
-    {offsetof(FixedPageUI, selectionColor), SettingType::Color, (intptr_t)"#99c1da", "选中高亮色"},
-    {offsetof(FixedPageUI, selectionHeightRatio), SettingType::Float, (intptr_t)"1",
+    {offsetof(FixedPageUI, textColor), SettingType::Color, (intptr_t) "#000000", "文字颜色"},
+    {offsetof(FixedPageUI, backgroundColor), SettingType::Color, (intptr_t) "#ffffff", "页面底色"},
+    {offsetof(FixedPageUI, selectionColor), SettingType::Color, (intptr_t) "#99c1da", "选中高亮色"},
+    {offsetof(FixedPageUI, selectionHeightRatio), SettingType::Float, (intptr_t) "1",
      "普通文字选区、查找、朗读及新建高亮的高度比例，0.5–1.5，默认 1.0"},
-    {offsetof(FixedPageUI, ocrSelectionHeightRatio), SettingType::Float, (intptr_t)"1.35",
+    {offsetof(FixedPageUI, ocrSelectionHeightRatio), SettingType::Float, (intptr_t) "1.35",
      "OCR 选区、查找、朗读及新建高亮的高度比例，0.5–1.5，默认 1.35，含缓存 OCR 和扫描 PDF 隐藏文字层"},
     {offsetof(FixedPageUI, windowMargin), SettingType::Compact, (intptr_t)&gWindowMarginInfo, "页边距 上 右 下 左"},
     {offsetof(FixedPageUI, pageSpacing), SettingType::Compact, (intptr_t)&gSizeInfo, "页面间距 横 纵"},
     {offsetof(FixedPageUI, gradientColors), SettingType::ColorArray, 0, nullptr},
     {offsetof(FixedPageUI, invertColors), SettingType::Bool, false, "全局反色"},
-    {offsetof(FixedPageUI, windowBgCol), SettingType::Color, (intptr_t)"", "PDF 画布背景色"},
-    {offsetof(FixedPageUI, findMatchColor), SettingType::Color, (intptr_t)"#ffff00", "查找匹配高亮色"},
+    {offsetof(FixedPageUI, windowBgCol), SettingType::Color, (intptr_t) "", "PDF 画布背景色"},
+    {offsetof(FixedPageUI, findMatchColor), SettingType::Color, (intptr_t) "#ffff00", "查找匹配高亮色"},
     {offsetof(FixedPageUI, joinSplitPdfImages), SettingType::Bool, true, nullptr},
 };
 static const StructInfo gFixedPageUIInfo = {
@@ -925,26 +925,27 @@ static const StructInfo gFixedPageUIInfo = {
     "ng\0GradientColors\0InvertColors\0WindowBgCol\0FindMatchColor\0JoinSplitPdfImages"};
 
 static const FieldInfo gEBookUIFields[] = {
-    {offsetof(EBookUI, fontSize), SettingType::Float, (intptr_t)"0", "其他重排文档的旧版字号设置，8–32 pt；0=内置默认"},
-    {offsetof(EBookUI, defaultFontSize), SettingType::Float, (intptr_t)"0",
+    {offsetof(EBookUI, fontSize), SettingType::Float, (intptr_t) "0",
+     "其他重排文档的旧版字号设置，8–32 pt；0=内置默认"},
+    {offsetof(EBookUI, defaultFontSize), SettingType::Float, (intptr_t) "0",
      "电子书各视图共用的默认字号，8–32 pt；0=14 pt"},
-    {offsetof(EBookUI, singlePageFontSize), SettingType::Float, (intptr_t)"0", "旧版单页字号，迁移至 DefaultFontSize"},
-    {offsetof(EBookUI, facingFontSize), SettingType::Float, (intptr_t)"0", "旧版双页字号，迁移至 DefaultFontSize"},
+    {offsetof(EBookUI, singlePageFontSize), SettingType::Float, (intptr_t) "0", "旧版单页字号，迁移至 DefaultFontSize"},
+    {offsetof(EBookUI, facingFontSize), SettingType::Float, (intptr_t) "0", "旧版双页字号，迁移至 DefaultFontSize"},
     {offsetof(EBookUI, openEpubInContinuousFacing), SettingType::Bool, true, nullptr},
     {offsetof(EBookUI, defaultEpubParagraphSpacing), SettingType::Int, 0, nullptr},
     {offsetof(EBookUI, defaultEpubLineSpacing), SettingType::Int, 0, nullptr},
     {offsetof(EBookUI, defaultEpubFirstLineIndent), SettingType::Int, 0, nullptr},
     {offsetof(EBookUI, defaultEpubTextAlignment), SettingType::Int, 0, nullptr},
-    {offsetof(EBookUI, fontFamily), SettingType::String, (intptr_t)"Literata", "电子书西文/默认衬线字体"},
-    {offsetof(EBookUI, cjkFontFamily), SettingType::String, (intptr_t)"Source Han Serif SC", "电子书中文正文字体"},
+    {offsetof(EBookUI, fontFamily), SettingType::String, (intptr_t) "Literata", "电子书西文/默认衬线字体"},
+    {offsetof(EBookUI, cjkFontFamily), SettingType::String, (intptr_t) "Source Han Serif SC", "电子书中文正文字体"},
     {offsetof(EBookUI, cjkFontFile), SettingType::String, 0, nullptr},
-    {offsetof(EBookUI, layoutDx), SettingType::Float, (intptr_t)"0", "页面宽度 pt"},
-    {offsetof(EBookUI, layoutDy), SettingType::Float, (intptr_t)"0", "页面高度 pt"},
+    {offsetof(EBookUI, layoutDx), SettingType::Float, (intptr_t) "0", "页面宽度 pt"},
+    {offsetof(EBookUI, layoutDy), SettingType::Float, (intptr_t) "0", "页面高度 pt"},
     {offsetof(EBookUI, ignoreDocumentCSS), SettingType::Bool, false, "忽略文档 CSS"},
     {offsetof(EBookUI, customCSS), SettingType::String, 0, "自定义 CSS"},
     {offsetof(EBookUI, epubProgressiveLoad), SettingType::Bool, true, "EPUB 渐进加载"},
     {offsetof(EBookUI, epubPerfLog), SettingType::Bool, false, "EPUB 性能日志"},
-    {offsetof(EBookUI, windowBgCol), SettingType::Color, (intptr_t)"", "电子书画布背景色"},
+    {offsetof(EBookUI, windowBgCol), SettingType::Color, (intptr_t) "", "电子书画布背景色"},
 };
 static const StructInfo gEBookUIInfo = {
     sizeof(EBookUI), 19, gEBookUIFields,
@@ -971,14 +972,14 @@ static const FieldInfo gComicBookUIFields[] = {
     {offsetof(ComicBookUI, windowMargin), SettingType::Compact, (intptr_t)&gWindowMargin_1_Info, "漫画页边距"},
     {offsetof(ComicBookUI, pageSpacing), SettingType::Compact, (intptr_t)&gSize_1_Info, "漫画分页间距"},
     {offsetof(ComicBookUI, cbxMangaMode), SettingType::Bool, false, "日式右向左阅读"},
-    {offsetof(ComicBookUI, windowBgCol), SettingType::Color, (intptr_t)"", "漫画画布背景色"},
+    {offsetof(ComicBookUI, windowBgCol), SettingType::Color, (intptr_t) "", "漫画画布背景色"},
 };
 static const StructInfo gComicBookUIInfo = {sizeof(ComicBookUI), 4, gComicBookUIFields,
                                             "WindowMargin\0PageSpacing\0CbxMangaMode\0WindowBgCol"};
 
 static const FieldInfo gImageUIFields[] = {
-    {offsetof(ImageUI, windowBgCol), SettingType::Color, (intptr_t)"", "图片画布背景色"},
-    {offsetof(ImageUI, defaultZoom), SettingType::String, (intptr_t)"shrink to fit", "打开图片默认缩放"},
+    {offsetof(ImageUI, windowBgCol), SettingType::Color, (intptr_t) "", "图片画布背景色"},
+    {offsetof(ImageUI, defaultZoom), SettingType::String, (intptr_t) "shrink to fit", "打开图片默认缩放"},
 };
 static const StructInfo gImageUIInfo = {sizeof(ImageUI), 2, gImageUIFields, "WindowBgCol\0DefaultZoom"};
 
@@ -988,24 +989,24 @@ static const FieldInfo gChmUIFields[] = {
 static const StructInfo gChmUIInfo = {sizeof(ChmUI), 1, gChmUIFields, "UseFixedPageUI"};
 
 static const FieldInfo gAnnotationsFields[] = {
-    {offsetof(Annotations, highlightColor), SettingType::Color, (intptr_t)"#ffff00", "高亮颜色"},
-    {offsetof(Annotations, underlineColor), SettingType::Color, (intptr_t)"#00ff00", "下划线颜色"},
-    {offsetof(Annotations, squigglyColor), SettingType::Color, (intptr_t)"#ff00ff", "波浪线颜色"},
-    {offsetof(Annotations, strikeOutColor), SettingType::Color, (intptr_t)"#ff0000", "删除线颜色"},
-    {offsetof(Annotations, freeTextColor), SettingType::Color, (intptr_t)"", "文本批注文字色"},
-    {offsetof(Annotations, freeTextBackgroundColor), SettingType::Color, (intptr_t)"", "文本批注背景色"},
+    {offsetof(Annotations, highlightColor), SettingType::Color, (intptr_t) "#ffff00", "高亮颜色"},
+    {offsetof(Annotations, underlineColor), SettingType::Color, (intptr_t) "#00ff00", "下划线颜色"},
+    {offsetof(Annotations, squigglyColor), SettingType::Color, (intptr_t) "#ff00ff", "波浪线颜色"},
+    {offsetof(Annotations, strikeOutColor), SettingType::Color, (intptr_t) "#ff0000", "删除线颜色"},
+    {offsetof(Annotations, freeTextColor), SettingType::Color, (intptr_t) "", "文本批注文字色"},
+    {offsetof(Annotations, freeTextBackgroundColor), SettingType::Color, (intptr_t) "", "文本批注背景色"},
     {offsetof(Annotations, freeTextOpacity), SettingType::Int, 100, "批注不透明度 0-100"},
     {offsetof(Annotations, freeTextSize), SettingType::Int, 21, "文本批注字号"},
     {offsetof(Annotations, freeTextBorderWidth), SettingType::Int, 1, "批注边框粗细"},
-    {offsetof(Annotations, textIconColor), SettingType::Color, (intptr_t)"", "批注图标颜色"},
-    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t)"", "批注图标类型"},
-    {offsetof(Annotations, defaultAuthor), SettingType::String, (intptr_t)"", "新建注释默认作者"},
+    {offsetof(Annotations, textIconColor), SettingType::Color, (intptr_t) "", "批注图标颜色"},
+    {offsetof(Annotations, textIconType), SettingType::String, (intptr_t) "", "批注图标类型"},
+    {offsetof(Annotations, defaultAuthor), SettingType::String, (intptr_t) "", "新建注释默认作者"},
     {offsetof(Annotations, selectionToolbar), SettingType::Bool, true, "选中文字后显示划词工具栏"},
-    {offsetof(Annotations, freeTextFont), SettingType::String, (intptr_t)"Helv", "文本批注字体"},
+    {offsetof(Annotations, freeTextFont), SettingType::String, (intptr_t) "Helv", "文本批注字体"},
     {offsetof(Annotations, freeTextWidth), SettingType::Int, 0, "文本批注框宽"},
     {offsetof(Annotations, freeTextHeight), SettingType::Int, 0, "文本批注框高"},
-    {offsetof(Annotations, freeTextRecentFonts), SettingType::String, (intptr_t)"", "最近使用的文本批注字体"},
-    {offsetof(Annotations, lastDrawStyle), SettingType::String, (intptr_t)"", "按类型记住最近绘制的标注参数"},
+    {offsetof(Annotations, freeTextRecentFonts), SettingType::String, (intptr_t) "", "最近使用的文本批注字体"},
+    {offsetof(Annotations, lastDrawStyle), SettingType::String, (intptr_t) "", "按类型记住最近绘制的标注参数"},
 };
 static const StructInfo gAnnotationsInfo = {
     sizeof(Annotations), 18, gAnnotationsFields,
@@ -1026,14 +1027,14 @@ static const StructInfo gExternalViewerInfo = {sizeof(ExternalViewer), 5, gExter
 static const FieldInfo gForwardSearchFields[] = {
     {offsetof(ForwardSearch, highlightOffset), SettingType::Int, 0, "高亮条左边距"},
     {offsetof(ForwardSearch, highlightWidth), SettingType::Int, 15, "高亮条宽度"},
-    {offsetof(ForwardSearch, highlightColor), SettingType::Color, (intptr_t)"#6581ff", "高亮颜色"},
+    {offsetof(ForwardSearch, highlightColor), SettingType::Color, (intptr_t) "#6581ff", "高亮颜色"},
     {offsetof(ForwardSearch, highlightPermanent), SettingType::Bool, false, "高亮保持到下次点击"},
 };
 static const StructInfo gForwardSearchInfo = {sizeof(ForwardSearch), 4, gForwardSearchFields,
                                               "HighlightOffset\0HighlightWidth\0HighlightColor\0HighlightPermanent"};
 
 static const FieldInfo gPrinterDefaultsFields[] = {
-    {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t)"shrink", "打印缩放 shrink/fit/none"},
+    {offsetof(PrinterDefaults, printScale), SettingType::String, (intptr_t) "shrink", "打印缩放 shrink/fit/none"},
 };
 static const StructInfo gPrinterDefaultsInfo = {sizeof(PrinterDefaults), 1, gPrinterDefaultsFields, "PrintScale"};
 
@@ -1052,19 +1053,19 @@ static const StructInfo gSelectionHandlerInfo = {sizeof(SelectionHandler), 3, gS
                                                  "URL\0Name\0Key"};
 
 static const FieldInfo gShortcutFields[] = {
-    {offsetof(Shortcut, cmd), SettingType::String, (intptr_t)"", "命令"},
-    {offsetof(Shortcut, key), SettingType::String, (intptr_t)"", "快捷键"},
+    {offsetof(Shortcut, cmd), SettingType::String, (intptr_t) "", "命令"},
+    {offsetof(Shortcut, key), SettingType::String, (intptr_t) "", "快捷键"},
     {offsetof(Shortcut, name), SettingType::String, 0, "命令面板名称"},
     {offsetof(Shortcut, toolbarText), SettingType::String, 0, "工具栏文字"},
 };
 static const StructInfo gShortcutInfo = {sizeof(Shortcut), 4, gShortcutFields, "Cmd\0Key\0Name\0ToolbarText"};
 
 static const FieldInfo gThemeFields[] = {
-    {offsetof(Theme, name), SettingType::String, (intptr_t)"", "主题名称"},
-    {offsetof(Theme, textColor), SettingType::Color, (intptr_t)"", "文字颜色"},
-    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t)"", "背景颜色"},
-    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t)"", "控件背景色"},
-    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t)"", "链接颜色"},
+    {offsetof(Theme, name), SettingType::String, (intptr_t) "", "主题名称"},
+    {offsetof(Theme, textColor), SettingType::Color, (intptr_t) "", "文字颜色"},
+    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t) "", "背景颜色"},
+    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t) "", "控件背景色"},
+    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t) "", "链接颜色"},
     {offsetof(Theme, colorizeControls), SettingType::Bool, false, "着色 Windows 控件"},
 };
 static const StructInfo gThemeInfo = {
@@ -1072,12 +1073,12 @@ static const StructInfo gThemeInfo = {
     "Name\0TextColor\0BackgroundColor\0ControlBackgroundColor\0LinkColor\0ColorizeControls"};
 
 static const FieldInfo gTabFileFields[] = {
-    {offsetof(TabFile, path), SettingType::String, (intptr_t)"", nullptr},
+    {offsetof(TabFile, path), SettingType::String, (intptr_t) "", nullptr},
 };
 static const StructInfo gTabFileInfo = {sizeof(TabFile), 1, gTabFileFields, "Path"};
 
 static const FieldInfo gTabGroupFields[] = {
-    {offsetof(TabGroup, name), SettingType::String, (intptr_t)"", "分组名称"},
+    {offsetof(TabGroup, name), SettingType::String, (intptr_t) "", "分组名称"},
     {offsetof(TabGroup, tabFiles), SettingType::Array, (intptr_t)&gTabFileInfo, nullptr},
 };
 static const StructInfo gTabGroupInfo = {sizeof(TabGroup), 2, gTabGroupFields, "Name\0TabFiles"};
@@ -1107,8 +1108,8 @@ static const FieldInfo gFavoriteFields[] = {
 static const StructInfo gFavoriteInfo = {sizeof(Favorite), 4, gFavoriteFields, "Name\0PageNo\0PageLabel\0AddedSeq"};
 
 static const FieldInfo gPointFFields[] = {
-    {offsetof(PointF, x), SettingType::Float, (intptr_t)"0", nullptr},
-    {offsetof(PointF, y), SettingType::Float, (intptr_t)"0", nullptr},
+    {offsetof(PointF, x), SettingType::Float, (intptr_t) "0", nullptr},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t) "0", nullptr},
 };
 static const StructInfo gPointFInfo = {sizeof(PointF), 2, gPointFFields, "X\0Y"};
 
@@ -1128,27 +1129,27 @@ static const FieldInfo gFileStateFields[] = {
     {offsetof(FileState, openCount), SettingType::Int, 0, nullptr},
     {offsetof(FileState, decryptionKey), SettingType::String, 0, nullptr},
     {offsetof(FileState, useDefaultState), SettingType::Bool, false, nullptr},
-    {offsetof(FileState, displayMode), SettingType::String, (intptr_t)"automatic", nullptr},
+    {offsetof(FileState, displayMode), SettingType::String, (intptr_t) "automatic", nullptr},
     {offsetof(FileState, scrollPos), SettingType::Compact, (intptr_t)&gPointFInfo, nullptr},
     {offsetof(FileState, pageNo), SettingType::Int, 1, nullptr},
-    {offsetof(FileState, zoom), SettingType::String, (intptr_t)"fit page", nullptr},
+    {offsetof(FileState, zoom), SettingType::String, (intptr_t) "fit page", nullptr},
     {offsetof(FileState, rotation), SettingType::Int, 0, nullptr},
     {offsetof(FileState, windowState), SettingType::Int, 0, nullptr},
     {offsetof(FileState, windowPos), SettingType::Compact, (intptr_t)&gRect_2_Info, nullptr},
     {offsetof(FileState, showToc), SettingType::Bool, true, nullptr},
-    {offsetof(FileState, sidebarView), SettingType::String, (intptr_t)"thumbnails", nullptr},
+    {offsetof(FileState, sidebarView), SettingType::String, (intptr_t) "thumbnails", nullptr},
     {offsetof(FileState, sidebarVisibilityManual), SettingType::Bool, false, nullptr},
     {offsetof(FileState, sidebarDx), SettingType::Int, 0, nullptr},
-    {offsetof(FileState, ebookFontSize), SettingType::Float, (intptr_t)"0", nullptr},
-    {offsetof(FileState, ebookSinglePageFontSize), SettingType::Float, (intptr_t)"0", nullptr},
-    {offsetof(FileState, ebookFacingFontSize), SettingType::Float, (intptr_t)"0", nullptr},
+    {offsetof(FileState, ebookFontSize), SettingType::Float, (intptr_t) "0", nullptr},
+    {offsetof(FileState, ebookSinglePageFontSize), SettingType::Float, (intptr_t) "0", nullptr},
+    {offsetof(FileState, ebookFacingFontSize), SettingType::Float, (intptr_t) "0", nullptr},
     {offsetof(FileState, epubParagraphSpacing), SettingType::Int, 0, nullptr},
     {offsetof(FileState, epubLineSpacing), SettingType::Int, 0, nullptr},
     {offsetof(FileState, epubFirstLineIndent), SettingType::Int, 0, nullptr},
     {offsetof(FileState, epubTextAlignment), SettingType::Int, 0, nullptr},
     {offsetof(FileState, displayR2L), SettingType::Bool, false, nullptr},
-    {offsetof(FileState, bgCol), SettingType::Color, (intptr_t)"", nullptr},
-    {offsetof(FileState, tabCol), SettingType::Color, (intptr_t)"", nullptr},
+    {offsetof(FileState, bgCol), SettingType::Color, (intptr_t) "", nullptr},
+    {offsetof(FileState, tabCol), SettingType::Color, (intptr_t) "", nullptr},
     {offsetof(FileState, displayFilterBrightness), SettingType::Int, 0, "该文档页面亮度（-100..100，0=预设基线）"},
     {offsetof(FileState, displayFilterContrast), SettingType::Int, 0, "该文档页面对比度（-100..100，0=预设基线）"},
     {offsetof(FileState, displayFilterSharpness), SettingType::Int, 0, "该文档页面锐度（0..100，0=预设基线）"},
@@ -1167,16 +1168,16 @@ static StructInfo gFileStateInfo = {
     "splayFilterMode\0AutoOcrOn\0ReparseIdx\0TocState"};
 
 static const FieldInfo gPointF_1_Fields[] = {
-    {offsetof(PointF, x), SettingType::Float, (intptr_t)"0", nullptr},
-    {offsetof(PointF, y), SettingType::Float, (intptr_t)"0", nullptr},
+    {offsetof(PointF, x), SettingType::Float, (intptr_t) "0", nullptr},
+    {offsetof(PointF, y), SettingType::Float, (intptr_t) "0", nullptr},
 };
 static const StructInfo gPointF_1_Info = {sizeof(PointF), 2, gPointF_1_Fields, "X\0Y"};
 
 static const FieldInfo gTabStateFields[] = {
     {offsetof(TabState, filePath), SettingType::String, 0, nullptr},
-    {offsetof(TabState, displayMode), SettingType::String, (intptr_t)"automatic", nullptr},
+    {offsetof(TabState, displayMode), SettingType::String, (intptr_t) "automatic", nullptr},
     {offsetof(TabState, pageNo), SettingType::Int, 1, nullptr},
-    {offsetof(TabState, zoom), SettingType::String, (intptr_t)"fit page", nullptr},
+    {offsetof(TabState, zoom), SettingType::String, (intptr_t) "fit page", nullptr},
     {offsetof(TabState, rotation), SettingType::Int, 0, nullptr},
     {offsetof(TabState, scrollPos), SettingType::Compact, (intptr_t)&gPointF_1_Info, nullptr},
     {offsetof(TabState, showToc), SettingType::Bool, true, nullptr},
@@ -1225,23 +1226,23 @@ static const StructInfo gPointInfo = {sizeof(Point), 2, gPointFields, "X\0Y"};
 
 static const FieldInfo gGlobalPrefsFields[] = {
     {(size_t)-1, SettingType::Comment,
-     (intptr_t)"For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7-125.html",
-     "For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7-125.html"},
+     (intptr_t) "For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7-126.html",
+     "For documentation, see https://www.sumatrapdfreader.org/settings/settings3-7-126.html"},
     {(size_t)-1, SettingType::Comment, 0, nullptr},
     {offsetof(GlobalPrefs, checkForUpdates), SettingType::Bool, true, "是否每天自动检测新版本"},
     {offsetof(GlobalPrefs, customScreenDPI), SettingType::Int, 0, "自定义主屏幕 DPI；0=跟随系统"},
-    {offsetof(GlobalPrefs, defaultDisplayMode), SettingType::String, (intptr_t)"single page", "默认页面布局"},
-    {offsetof(GlobalPrefs, defaultZoom), SettingType::String, (intptr_t)"fit page", "默认缩放"},
+    {offsetof(GlobalPrefs, defaultDisplayMode), SettingType::String, (intptr_t) "single page", "默认页面布局"},
+    {offsetof(GlobalPrefs, defaultZoom), SettingType::String, (intptr_t) "fit page", "默认缩放"},
     {offsetof(GlobalPrefs, enableTeXEnhancements), SettingType::Bool, false, "显示 LaTeX SyncTeX 反向搜索命令行"},
     {offsetof(GlobalPrefs, escToExit), SettingType::Bool, false, "true=按 Esc 直接关闭窗口"},
     {offsetof(GlobalPrefs, fullPathInTitle), SettingType::Bool, false, "标题栏显示完整路径"},
     {offsetof(GlobalPrefs, inverseSearchCmdLine), SettingType::String, 0, "LaTeX 反向搜索命令行"},
     {offsetof(GlobalPrefs, lazyLoading), SettingType::Bool, false, "恢复会话时延迟加载未选中标签页"},
-    {offsetof(GlobalPrefs, mainWindowBackground), SettingType::Color, (intptr_t)"#80fff200",
+    {offsetof(GlobalPrefs, mainWindowBackground), SettingType::Color, (intptr_t) "#80fff200",
      "文档外侧空白区域底色 #AARRGGBB"},
     {offsetof(GlobalPrefs, noHomeTab), SettingType::Bool, false, "标签模式下不显示首页标签"},
     {offsetof(GlobalPrefs, homePageSortByFrequentlyRead), SettingType::Bool, false, "首页按打开次数排序"},
-    {offsetof(GlobalPrefs, homePageViewMode), SettingType::String, (intptr_t)"thumbnails", "首页视图 thumbnails/list"},
+    {offsetof(GlobalPrefs, homePageViewMode), SettingType::String, (intptr_t) "thumbnails", "首页视图 thumbnails/list"},
     {offsetof(GlobalPrefs, homePageThumbnailDx), SettingType::Int, 212,
      "首页缩略图首选宽度（像素），会略微伸缩铺满窗口；列表视图不受影响；有效范围 160-280"},
     {offsetof(GlobalPrefs, reloadModifiedDocuments), SettingType::Bool, true, "外部修改后自动重载"},
@@ -1264,36 +1265,36 @@ static const FieldInfo gGlobalPrefsFields[] = {
      "自动识别无文字层的扫描页，便于选择和搜索；模型在 {exedir}/ocr/"},
     {offsetof(GlobalPrefs, ocrAutoSave), SettingType::Bool, false, "全文识别或提取目录完成后覆盖保存当前 PDF"},
     {offsetof(GlobalPrefs, ocrDeskew), SettingType::Bool, true, nullptr},
-    {offsetof(GlobalPrefs, ocrFullDocumentMode), SettingType::String, (intptr_t)"fast",
+    {offsetof(GlobalPrefs, ocrFullDocumentMode), SettingType::String, (intptr_t) "fast",
      "全文识别模式 fast=极速 accurate=高精度；自动 OCR 使用极速，框选/当前页使用高精度"},
     {offsetof(GlobalPrefs, copySelectionAsSingleParagraph), SettingType::Bool, false, nullptr},
-    {offsetof(GlobalPrefs, extractPdfTocMode), SettingType::String, (intptr_t)"standard",
+    {offsetof(GlobalPrefs, extractPdfTocMode), SettingType::String, (intptr_t) "standard",
      "智能提取目录详细程度 conservative/standard/detailed"},
-    {offsetof(GlobalPrefs, aiChatProvider), SettingType::String, (intptr_t)"doubao",
+    {offsetof(GlobalPrefs, aiChatProvider), SettingType::String, (intptr_t) "doubao",
      "Ask AI 提供商 doubao/deepseek/chatgpt"},
-    {offsetof(GlobalPrefs, aiTocApiBaseUrl), SettingType::String, (intptr_t)"", nullptr},
-    {offsetof(GlobalPrefs, aiTocApiKey), SettingType::String, (intptr_t)"", nullptr},
-    {offsetof(GlobalPrefs, aiTocApiModel), SettingType::String, (intptr_t)"", nullptr},
-    {offsetof(GlobalPrefs, aiTocApiProfiles), SettingType::String, (intptr_t)"", nullptr},
+    {offsetof(GlobalPrefs, aiTocApiBaseUrl), SettingType::String, (intptr_t) "", nullptr},
+    {offsetof(GlobalPrefs, aiTocApiKey), SettingType::String, (intptr_t) "", nullptr},
+    {offsetof(GlobalPrefs, aiTocApiModel), SettingType::String, (intptr_t) "", nullptr},
+    {offsetof(GlobalPrefs, aiTocApiProfiles), SettingType::String, (intptr_t) "", nullptr},
     {offsetof(GlobalPrefs, aiChatApiProfile), SettingType::Int, -1, nullptr},
-    {offsetof(GlobalPrefs, aiChatModel), SettingType::String, (intptr_t)"", nullptr},
+    {offsetof(GlobalPrefs, aiChatModel), SettingType::String, (intptr_t) "", nullptr},
     {offsetof(GlobalPrefs, aiTocApiConcurrency), SettingType::Int, 4, nullptr},
-    {offsetof(GlobalPrefs, aiTocBodyProvider), SettingType::String, (intptr_t)"", nullptr},
+    {offsetof(GlobalPrefs, aiTocBodyProvider), SettingType::String, (intptr_t) "", nullptr},
     {offsetof(GlobalPrefs, aiChatUseDeepSeekInsteadOfDoubao), SettingType::Bool, false, "已弃用，请用 AiChatProvider"},
-    {offsetof(GlobalPrefs, enableAskAI), SettingType::Bool, true, "显示 Ask AI 入口"},
-    {offsetof(GlobalPrefs, enableInlineTranslate), SettingType::Bool, true, "显示划词翻译入口"},
-    {offsetof(GlobalPrefs, translateVolcAccessKey), SettingType::String, (intptr_t)"",
+    {offsetof(GlobalPrefs, enableAskAI), SettingType::Bool, false, "显示 Ask AI 入口"},
+    {offsetof(GlobalPrefs, enableInlineTranslate), SettingType::Bool, false, "显示划词翻译入口"},
+    {offsetof(GlobalPrefs, translateVolcAccessKey), SettingType::String, (intptr_t) "",
      "火山翻译 Access Key（可 DPAPI 加密）"},
-    {offsetof(GlobalPrefs, translateVolcSecretKey), SettingType::String, (intptr_t)"",
+    {offsetof(GlobalPrefs, translateVolcSecretKey), SettingType::String, (intptr_t) "",
      "火山翻译 Secret Key（可 DPAPI 加密）"},
-    {offsetof(GlobalPrefs, translateTargetMode), SettingType::String, (intptr_t)"auto",
+    {offsetof(GlobalPrefs, translateTargetMode), SettingType::String, (intptr_t) "auto",
      "划词翻译目标语 auto/ui/zh/zh-Hant/en/ja/ko/…"},
     {offsetof(GlobalPrefs, showFavorites), SettingType::Bool, false, "默认显示收藏侧边栏"},
     {offsetof(GlobalPrefs, showToc), SettingType::Bool, true, "默认显示目录侧边栏"},
     {offsetof(GlobalPrefs, showLinks), SettingType::Bool, false, "为链接绘制蓝色边框"},
     {offsetof(GlobalPrefs, showStartPage), SettingType::Bool, true, "无文档时显示最近文件"},
     {offsetof(GlobalPrefs, sidebarDx), SettingType::Int, 0, "侧边栏宽度，0=默认"},
-    {offsetof(GlobalPrefs, scrollbars), SettingType::String, (intptr_t)"windows",
+    {offsetof(GlobalPrefs, scrollbars), SettingType::String, (intptr_t) "windows",
      "滚动条 windows/smart/overlay/hidden"},
     {offsetof(GlobalPrefs, scrollbarInSinglePage), SettingType::Bool, true, "单页模式显示滚动条"},
     {offsetof(GlobalPrefs, smoothScroll), SettingType::Bool, false, "平滑滚动"},
@@ -1308,27 +1309,27 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {offsetof(GlobalPrefs, lightWarmIntensityScale), SettingType::Int, 2, nullptr},
     {offsetof(GlobalPrefs, lightWarmBrightness), SettingType::Int, 100, nullptr},
     {offsetof(GlobalPrefs, lightCustomColor), SettingType::Int, 12949088, nullptr},
-    {offsetof(GlobalPrefs, theme), SettingType::String, (intptr_t)"Light-White", "当前主题"},
-    {offsetof(GlobalPrefs, lastDarkTheme), SettingType::String, (intptr_t)"Dark-Dracula", "切换到深色模式时的主题"},
-    {offsetof(GlobalPrefs, lastLightTheme), SettingType::String, (intptr_t)"Light-White", "切换到浅色模式时的主题"},
-    {offsetof(GlobalPrefs, documentColorMode), SettingType::String, (intptr_t)"original",
+    {offsetof(GlobalPrefs, theme), SettingType::String, (intptr_t) "Light-White", "当前主题"},
+    {offsetof(GlobalPrefs, lastDarkTheme), SettingType::String, (intptr_t) "Dark-Dracula", "切换到深色模式时的主题"},
+    {offsetof(GlobalPrefs, lastLightTheme), SettingType::String, (intptr_t) "Light-White", "切换到浅色模式时的主题"},
+    {offsetof(GlobalPrefs, documentColorMode), SettingType::String, (intptr_t) "original",
      "文档颜色模式 original/theme（原稿/匹配主题）"},
-    {offsetof(GlobalPrefs, documentImageDarkStrategy), SettingType::String, (intptr_t)"auto", nullptr},
+    {offsetof(GlobalPrefs, documentImageDarkStrategy), SettingType::String, (intptr_t) "auto", nullptr},
     {offsetof(GlobalPrefs, tocDy), SettingType::Int, 0, "目录区高度（与收藏同显时）"},
     {offsetof(GlobalPrefs, toolbarSize), SettingType::Int, 18, "工具栏高度"},
-    {offsetof(GlobalPrefs, treeFontName), SettingType::String, (intptr_t)"automatic", "目录/收藏树字体"},
+    {offsetof(GlobalPrefs, treeFontName), SettingType::String, (intptr_t) "automatic", "目录/收藏树字体"},
     {offsetof(GlobalPrefs, treeFontSize), SettingType::Int, 0, "目录/收藏树字号"},
     {offsetof(GlobalPrefs, treeWrapLabels), SettingType::Bool, false,
      "true=书签/收藏长标题多行换行；false=单行省略+悬停显示全文"},
     {offsetof(GlobalPrefs, uIFontSize), SettingType::Int, 0, "界面字体大小"},
     {offsetof(GlobalPrefs, disableAntiAlias), SettingType::Bool, false, "关闭 PDF 抗锯齿"},
-    {offsetof(GlobalPrefs, engineeringDrawingEnhance), SettingType::String, (intptr_t)"auto",
+    {offsetof(GlobalPrefs, engineeringDrawingEnhance), SettingType::String, (intptr_t) "auto",
      "工程图纸增强 off/auto/on"},
     {offsetof(GlobalPrefs, useSysColors), SettingType::Bool, false, "使用 Windows 系统主题色"},
     {offsetof(GlobalPrefs, useTabs), SettingType::Bool, true, "启用标签页"},
     {offsetof(GlobalPrefs, tabsMru), SettingType::Bool, false, "Ctrl+Tab 按最近使用排序"},
-    {offsetof(GlobalPrefs, zoomLevels), SettingType::FloatArray, (intptr_t)"", "自定义缩放档位"},
-    {offsetof(GlobalPrefs, zoomIncrement), SettingType::Float, (intptr_t)"0", "滚轮缩放步长"},
+    {offsetof(GlobalPrefs, zoomLevels), SettingType::FloatArray, (intptr_t) "", "自定义缩放档位"},
+    {offsetof(GlobalPrefs, zoomIncrement), SettingType::Float, (intptr_t) "0", "滚轮缩放步长"},
     {(size_t)-1, SettingType::Comment, 0, nullptr},
     {offsetof(GlobalPrefs, fixedPageUI), SettingType::Struct, (intptr_t)&gFixedPageUIInfo, "PDF/XPS/DjVu 界面"},
     {(size_t)-1, SettingType::Comment, 0, nullptr},
@@ -1368,21 +1369,21 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {offsetof(GlobalPrefs, readAloudEdgeVoiceId), SettingType::String, 0, nullptr},
     {offsetof(GlobalPrefs, readAloudOnlineSpeechConfig), SettingType::String, 0, nullptr},
     {offsetof(GlobalPrefs, readAloudVoiceId), SettingType::String, 0, "朗读语音 ID"},
-    {offsetof(GlobalPrefs, readAloudSpeakingRate), SettingType::Float, (intptr_t)"1", "朗读语速（旧）"},
-    {offsetof(GlobalPrefs, readAloudSpeakingRateZh), SettingType::Float, (intptr_t)"1", "中文朗读语速"},
-    {offsetof(GlobalPrefs, readAloudSpeakingRateEn), SettingType::Float, (intptr_t)"1", "英文朗读语速"},
+    {offsetof(GlobalPrefs, readAloudSpeakingRate), SettingType::Float, (intptr_t) "1", "朗读语速（旧）"},
+    {offsetof(GlobalPrefs, readAloudSpeakingRateZh), SettingType::Float, (intptr_t) "1", "中文朗读语速"},
+    {offsetof(GlobalPrefs, readAloudSpeakingRateEn), SettingType::Float, (intptr_t) "1", "英文朗读语速"},
     {offsetof(GlobalPrefs, readAloudSmartVoiceZh), SettingType::String, 0, "本地智能中文语音"},
     {offsetof(GlobalPrefs, readAloudSmartVoiceEn), SettingType::String, 0, "本地智能英文语音"},
     {offsetof(GlobalPrefs, readAloudSmartOnlineVoiceZh), SettingType::String, 0, "在线智能中文语音"},
     {offsetof(GlobalPrefs, readAloudSmartOnlineVoiceEn), SettingType::String, 0, "在线智能英文语音"},
     {offsetof(GlobalPrefs, readAloudMultilingualVoice), SettingType::String, 0, "在线多语言语音"},
-    {offsetof(GlobalPrefs, readAloudHighlightColor), SettingType::Color, (intptr_t)"#ffff00", "朗读高亮色"},
+    {offsetof(GlobalPrefs, readAloudHighlightColor), SettingType::Color, (intptr_t) "#ffff00", "朗读高亮色"},
     {offsetof(GlobalPrefs, readAloudAutoFollow), SettingType::Bool, true, "朗读时自动跟随"},
     {offsetof(GlobalPrefs, narrationUseBookAudio), SettingType::Bool, true, "有声书使用书内录音"},
     {offsetof(GlobalPrefs, narrationUseBookHighlightColor), SettingType::Bool, true, "有声书使用书内高亮色"},
-    {offsetof(GlobalPrefs, narrationSpeed), SettingType::Float, (intptr_t)"1", "有声书播放倍速"},
+    {offsetof(GlobalPrefs, narrationSpeed), SettingType::Float, (intptr_t) "1", "有声书播放倍速"},
     {(size_t)-1, SettingType::Comment, 0, nullptr},
-    {(size_t)-1, SettingType::Comment, (intptr_t)"You're not expected to change those manually",
+    {(size_t)-1, SettingType::Comment, (intptr_t) "You're not expected to change those manually",
      "You're not expected to change those manually"},
     {offsetof(GlobalPrefs, defaultPasswords), SettingType::StringArray, 0, nullptr},
     {offsetof(GlobalPrefs, uiLanguage), SettingType::String, 0, "界面语言"},
@@ -1399,7 +1400,7 @@ static const FieldInfo gGlobalPrefsFields[] = {
     {offsetof(GlobalPrefs, openCountWeek), SettingType::Int, 0, "本周打开次数统计"},
     {offsetof(GlobalPrefs, propWinPos), SettingType::Compact, (intptr_t)&gPointInfo, nullptr},
     {(size_t)-1, SettingType::Comment, 0, nullptr},
-    {(size_t)-1, SettingType::Comment, (intptr_t)"Settings below are not recognized by the current version",
+    {(size_t)-1, SettingType::Comment, (intptr_t) "Settings below are not recognized by the current version",
      "Settings below are not recognized by the current version"},
 };
 static const StructInfo gGlobalPrefsInfo = {
@@ -1427,11 +1428,11 @@ static const StructInfo gGlobalPrefsInfo = {
     "os\0SearchUIWindowPos\0FileStates\0SessionData\0ReopenOnce\0TimeOfLastUpdateCheck\0TimeOfUpdateCheckSnooze\0OpenCo"
     "untWeek\0PropWinPos\0\0"};
 static const FieldInfo gTheme_1_Fields[] = {
-    {offsetof(Theme, name), SettingType::String, (intptr_t)"", "主题名称"},
-    {offsetof(Theme, textColor), SettingType::Color, (intptr_t)"", "文字颜色"},
-    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t)"", "背景颜色"},
-    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t)"", "控件背景色"},
-    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t)"", "链接颜色"},
+    {offsetof(Theme, name), SettingType::String, (intptr_t) "", "主题名称"},
+    {offsetof(Theme, textColor), SettingType::Color, (intptr_t) "", "文字颜色"},
+    {offsetof(Theme, backgroundColor), SettingType::Color, (intptr_t) "", "背景颜色"},
+    {offsetof(Theme, controlBackgroundColor), SettingType::Color, (intptr_t) "", "控件背景色"},
+    {offsetof(Theme, linkColor), SettingType::Color, (intptr_t) "", "链接颜色"},
     {offsetof(Theme, colorizeControls), SettingType::Bool, false, "着色 Windows 控件"},
 };
 static const StructInfo gTheme_1_Info = {

@@ -1040,7 +1040,7 @@ const globalPrefs: Field[] = [
     mkField(
       "EnableAskAI",
       Bool,
-      true,
+      false,
       "if false, hide Ask AI (online chat) in the selection toolbar, context menu, and command palette",
     ),
     "3.7",
@@ -1049,7 +1049,7 @@ const globalPrefs: Field[] = [
     mkField(
       "EnableInlineTranslate",
       Bool,
-      true,
+      false,
       "if false, hide Translate in the selection toolbar, context menu, and command palette",
     ),
     "3.7",
