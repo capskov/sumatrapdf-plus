@@ -13804,8 +13804,9 @@ ByteSlice EngineMupdf::GetFileData() {
 }
 
 bool EngineMupdf::SaveFileAs(const char* dstPath) {
-    if ((pageEditRecoveryRequired || InterlockedCompareExchange(&externalSaveConflict, 0, 0)) &&
-        (str::IsEmpty(dstPath) || path::IsSameFileIdentity(dstPath, FilePath()))) {
+    // Raw copying is not a recovery save: it can copy stale original bytes
+    // rather than the in-memory page edits. Use EngineMupdfSaveUpdated instead.
+    if (pageEditRecoveryRequired || InterlockedCompareExchange(&externalSaveConflict, 0, 0)) {
         return false;
     }
     ByteSlice d = GetFileData();
@@ -15500,10 +15501,20 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
         }
         return false;
     }
-    if (EngineMupdfHasExternalSaveConflict(engine) &&
-        (overwriteSelf || path::IsSameFileIdentity(path, currPath))) {
+    const bool externalConflict = EngineMupdfHasExternalSaveConflict(engine);
+    const bool protectedCopy = epdf->pageEditRecoveryRequired || externalConflict;
+    if (externalConflict && (overwriteSelf || path::IsSameFileIdentity(path, currPath))) {
         if (showErrorFunc.IsValid()) {
             showErrorFunc.Call("原文件已被外部修改。请另存为不同的新文件，避免覆盖外部更改。");
+        }
+        return false;
+    }
+    // A recovery/conflict copy must have a new name. Even if identity lookup
+    // fails or another process creates an alias after this check, the final
+    // rename below must not replace ANY existing target.
+    if (protectedCopy && file::Exists(path)) {
+        if (showErrorFunc.IsValid()) {
+            showErrorFunc.Call("恢复副本必须使用尚不存在的新文件名，不能覆盖已有文件。");
         }
         return false;
     }
@@ -15534,12 +15545,14 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     bool ok = false;
     // Structural edits require a full rewrite. Never write that rewrite over
     // an existing file before a complete temporary output exists.
-    if (epdf->modifiedPages || EngineMupdfHasExternalSaveConflict(engine)) {
+    if (epdf->modifiedPages || protectedCopy) {
         AutoFreeStr staged(DupPdfOverwriteSidecarPath(path));
         if (staged && PdfSaveDocumentToPath(ctx, epdf->pdfdoc, staged, &save_opts, &mupdfErr)) {
-            if (MoveFileExW(ToWStrTemp(staged), ToWStrTemp(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            DWORD moveFlags = MOVEFILE_WRITE_THROUGH;
+            if (!protectedCopy) moveFlags |= MOVEFILE_REPLACE_EXISTING;
+            if (MoveFileExW(ToWStrTemp(staged), ToWStrTemp(path), moveFlags)) {
                 ok = true;
-            } else if (overwriteSelf && overwriteTempOut) {
+            } else if (!protectedCopy && overwriteSelf && overwriteTempOut) {
                 // The caller can release its input file handle before replacing.
                 *overwriteTempOut = str::Dup(staged);
                 ok = true;
@@ -15564,7 +15577,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     }
     logf("Saving '%s' failed with: '%s'\n", path, mupdfErr ? mupdfErr : "");
 
-    if (overwriteSelf && overwriteTempOut) {
+    if (!protectedCopy && overwriteSelf && overwriteTempOut) {
         save_opts.do_incremental = 0;
         save_opts.do_garbage = 1;
         for (int pass = 0; pass < 2; pass++) {
