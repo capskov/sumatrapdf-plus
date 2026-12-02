@@ -214,28 +214,11 @@ void ApplyAutoOcrDefaultForTab(WindowTab* tab) {
 }
 
 bool EnableAutoOcrIfTextlessScanPdf(WindowTab* tab) {
-    if (!tab || tab->autoOcrOn || !gGlobalPrefs || !gGlobalPrefs->autoOcrScanPages) {
-        return false;
-    }
-    if (!OcrSidecarLooksPresent()) {
-        return false;
-    }
-    DisplayModel* dm = tab->AsFixed();
-    EngineBase* engine = dm ? dm->GetEngine() : nullptr;
-    if (!engine || !str::EqI(engine->defaultExt, ".pdf")) {
-        return false;
-    }
-    int n = engine->PageCount();
-    if (n < 1) {
-        return false;
-    }
-    int cur = dm->CurrentPageNo();
-    int pageNo = cur > 0 ? cur : 1;
-    if (pageNo > n || !OcrPageLooksScanned(engine, pageNo)) {
-        return false;
-    }
-    tab->autoOcrOn = true;
-    return true;
+    // Engineering build: never start OCR as a side effect of opening or paging a
+    // document, including restored autoOcrOn state. OCR only runs from an
+    // explicit user command.
+    (void)tab;
+    return false;
 }
 
 bool OcrDeferExtractUntilDocumentReady(MainWindow* win, bool persistToDisk) {
@@ -354,11 +337,13 @@ static bool OcrExplainVcRuntimeProblem(HWND hwnd, bool always) {
     HWND parent = hwnd && IsWindow(hwnd) ? GetAncestor(hwnd, GA_ROOT) : nullptr;
     const char* content =
         problem == OcrVcRuntimeProblem::Missing
-            ? _TRA("Text recognition (OCR) needs the Microsoft Visual C++ 2015-2022 Redistributable (%s), "
-                   "which is not installed on this computer.\n\nInstall it, then restart SumatraPDF.")
-            : _TRA("Text recognition (OCR) needs the Microsoft Visual C++ 2015-2022 Redistributable (%s). "
-                   "The version installed on this computer is too old.\n\nInstall the latest version, then "
-                   "restart SumatraPDF.");
+            ? _TRA(
+                  "Text recognition (OCR) needs the Microsoft Visual C++ 2015-2022 Redistributable (%s), "
+                  "which is not installed on this computer.\n\nInstall it, then restart SumatraPDF.")
+            : _TRA(
+                  "Text recognition (OCR) needs the Microsoft Visual C++ 2015-2022 Redistributable (%s). "
+                  "The version installed on this computer is too old.\n\nInstall the latest version, then "
+                  "restart SumatraPDF.");
     TASKDIALOG_BUTTON buttons[2]{};
     buttons[0].nButtonID = IDYES;
     buttons[0].pszButtonText = ToWStrTemp(_TRA("Download Visual C++ Redistributable"));

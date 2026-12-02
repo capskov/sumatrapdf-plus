@@ -2072,7 +2072,8 @@ static void ReplaceDocumentInCurrentTab(LoadArgs* args, DocController* ctrl, Fil
     win->ctrl = tab->ctrl;
     ApplyAutoOcrDefaultForTab(tab);
     if (fs) {
-        tab->autoOcrOn = fs->autoOcrOn;
+        // Restored per-document state must not restart OCR on open.
+        tab->autoOcrOn = false;
     }
     if (gOcrAutoBench) {
         // automation hook: start the all-pages OCR once per process. Saving the
@@ -4524,7 +4525,7 @@ static void AttachDocumentToBackgroundTab(LoadArgs* args, WindowTab* tab) {
     if (gGlobalPrefs->rememberStatePerDocument) {
         FileState* ocrFs = gFileHistory.FindByPath(fullPath);
         if (ocrFs && !ocrFs->useDefaultState) {
-            tab->autoOcrOn = ocrFs->autoOcrOn;
+            tab->autoOcrOn = false;
         }
         EnableAutoOcrIfTextlessScanPdf(tab);
         FileState* filterFs = ocrFs;

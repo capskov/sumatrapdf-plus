@@ -1123,11 +1123,17 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
 
         RenderPageArgs args(req.pageNo, req.zoom, req.rotation, &req.pageRect, RenderTarget::View, &req.abortCookie);
         DarkModeProfile darkProfile;
-        BuildViewDarkModeProfile(engine, &darkProfile);
         // Enhancement must see the original page, not theme-tinted pixels.
         bool renderOriginal = EnhanceFromOriginalPage(req.dm);
-        if (!renderOriginal && darkProfile.mode != PageColorMode::Normal) {
-            args.darkProfile = &darkProfile;
+        // Default engineering view: original page colors on a light GUI. Do not
+        // build a palette/hash per tile when no recoloring can be applied.
+        bool keepOriginalPage =
+            ThemeUsesOriginalPageColors() && GetPdfDocumentColorMode() == PdfDocumentColorMode::Light;
+        if (!renderOriginal && !keepOriginalPage) {
+            BuildViewDarkModeProfile(engine, &darkProfile);
+            if (darkProfile.mode != PageColorMode::Normal) {
+                args.darkProfile = &darkProfile;
+            }
         }
         auto timeStart = TimeGet();
         bmp = engine->RenderPage(args);
