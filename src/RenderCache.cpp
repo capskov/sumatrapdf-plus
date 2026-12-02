@@ -153,7 +153,8 @@ void ApplyRenderThemePostColors(EngineBase* engine, RenderedBitmap* bmp, int pag
         return;
     }
     if (engine->kind == kindEngineMupdf && str::EqI(engine->defaultExt, ".pdf") &&
-        GetPdfDocumentColorMode() == PdfDocumentColorMode::Light) return;
+        GetPdfDocumentColorMode() == PdfDocumentColorMode::Light)
+        return;
     const DarkModeProfile* prof = profile;
     bool legacyPost = false;
     if (engine->kind == kindEngineDjVu && ThemeUsesDarkChrome() &&
@@ -1175,6 +1176,11 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
         req.errorCode = bmp ? 0 : 1;
 
         if (bmp) {
+            static bool firstRenderDone = false;
+            if (!firstRenderDone) {
+                firstRenderDone = true;
+                StartupTraceMark("first-render-done");
+            }
             if (req.abort || req.darkModeEpoch != cache->darkModeEpoch) {
                 delete bmp;
                 continue;

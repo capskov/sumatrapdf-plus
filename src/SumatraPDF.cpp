@@ -3375,6 +3375,7 @@ static void OnMainWindowDpiChanged(MainWindow* win, HWND hwnd, const RECT* sugge
                                    bool force = false);
 
 static MainWindow* CreateMainWindow() {
+    StartupTraceMark("window-create-begin");
     Rect windowPos = gGlobalPrefs->windowPos;
     if (!windowPos.IsEmpty()) {
         EnsureAreaVisibility(windowPos);
@@ -3409,6 +3410,7 @@ static MainWindow* CreateMainWindow() {
     if (!hwndFrame) {
         return nullptr;
     }
+    StartupTraceMark("frame-hwnd-created");
 
     // WM_NCCALCSIZE returning 0 disables DWM rounded corners; re-enable them.
     dwm::SetWindowRoundedCorners(hwndFrame, true);
@@ -3443,6 +3445,7 @@ static MainWindow* CreateMainWindow() {
 
     ReportIf(win->menu);
     win->menu = BuildMenu(win);
+    StartupTraceMark("build-menu-done");
     // menu bar is shown later, after SetTabsInTitlebar decides the mode:
     // if tabsInTitlebar, we use a rebar menu bar; otherwise native SetMenu
     win->brControlBgColor = CreateSolidBrush(ThemeChromeBackgroundColor());
@@ -3462,8 +3465,11 @@ static MainWindow* CreateMainWindow() {
     win->infotip->Create(args);
 
     CreateTabbar(win);
+    StartupTraceMark("create-tabbar-done");
     CreateToolbar(win);
+    StartupTraceMark("create-toolbar-done");
     CreateSidebar(win);
+    StartupTraceMark("tabbar-toolbar-sidebar-done");
     UpdateFindbox(win);
     if (CanAccessDisk() && !gPluginMode) {
         RegisterCanvasDropTarget(win->hwndCanvas);
@@ -3522,10 +3528,12 @@ static MainWindow* CreateMainWindow() {
         // DarkMode::setDarkTooltips(win->infotip->hwnd, (int)DarkMode::ToolTipsType::tooltip);
         UpdateControlsColors(win);
     }
+    StartupTraceMark("darkmode-chrome-done");
 
     // show menu bar rebar now that layout is done
     ShowMenuBarRebar(win);
 
+    StartupTraceMark("window-create-end");
     return win;
 }
 
@@ -3556,7 +3564,9 @@ void ShowMainWindow(MainWindow* win, int windowState, const Func0* beforeFirstPa
     // Hidden startup windows can miss the final titlebar/menu-bar geometry
     // until they become visible. Force one relayout before the first paint.
     RelayoutFrame(win);
+    StartupTraceMark("smw-relayout-frame-done");
     ToolbarUpdateStateForWindow(win, true);
+    StartupTraceMark("smw-relayout-toolbar-done");
 
     if (beforeFirstPaint) {
         // Initial controls already use this monitor's fonts. A forced refresh
@@ -3569,6 +3579,7 @@ void ShowMainWindow(MainWindow* win, int windowState, const Func0* beforeFirstPa
     SendMessageW(win->hwndFrame, WM_SETREDRAW, TRUE, 0);
     RedrawWindow(win->hwndFrame, nullptr, nullptr,
                  RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+    StartupTraceMark("smw-first-redraw-done");
     if (!beforeFirstPaint) {
         HwndEnsureVisible(win->hwndFrame);
     }
@@ -3581,6 +3592,7 @@ void ShowMainWindow(MainWindow* win, int windowState, const Func0* beforeFirstPa
     }
 
     OnMainWindowDpiChanged(win, win->hwndFrame, nullptr, 0, beforeFirstPaint == nullptr);
+    StartupTraceMark("smw-dpi-refresh-done");
 
     if (gWindows.Size() == 1 && !NeedsWindowEmbeddingHacks() && (true || IsDebuggerPresent())) {
         HwndToForeground(win->hwndFrame);
@@ -3624,11 +3636,13 @@ MainWindow* CreateAndShowMainWindow(SessionData* data, bool showWin) {
     ShowOrHideToolbar(win);
     SetSidebarVisibility(win, false, gGlobalPrefs->showFavorites);
     ToolbarUpdateStateForWindow(win, true);
+    StartupTraceMark("casmw-toolbar-sidebar-done");
 
     if (SettingsUseTabs() && !gGlobalPrefs->noHomeTab && win->TabCount() == 0) {
         EnsureHomeTabForWindow(win);
         TabsSelect(win, 0);
     }
+    StartupTraceMark("casmw-home-tab-done");
 
     if (showWin) {
         ShowMainWindow(win, windowState);
@@ -4469,6 +4483,7 @@ static void EnsureDisplayModelPagesInfo(MainWindow* win, WindowTab* tab) {
     }
     logf("SESSIONTRACE EnsurePages begin file='%s' needPages=%d needZoom=%d actualPage=%d\n", tab->filePath,
          needPagesInfo, needZoom, dm->CurrentPageNo());
+    StartupTraceMark("pages-info-begin");
 
     int dpi = gGlobalPrefs->customScreenDPI;
     if (dpi == 0) {
@@ -4510,7 +4525,9 @@ static void EnsureDisplayModelPagesInfo(MainWindow* win, WindowTab* tab) {
         dm->SetInitialViewSettings(displayMode, startPage, win->GetViewPortSize(), dpi);
     }
     if (needPagesInfo || needZoom) {
+        StartupTraceMark("relayout-begin");
         dm->Relayout(zoomVirtual, rotation);
+        StartupTraceMark("relayout-end");
         // Relayout positions pages but does not show the scrollbar. A slow docx
         // finishes that layout while the chapter count still holds the document
         // lock, so the later progress update sees nothing left to do and the bar
@@ -4946,6 +4963,7 @@ static void PrepareLoadingTab(MainWindow* win, LoadArgs* args) {
     }
 
     CloseDocumentInCurrentTab(win, true, args->forceReuse);
+    StartupTraceMark("plt-close-doc-done");
 
     if (openNewTab && win->tabsCtrl) {
         WindowTab* tab = new WindowTab(win);
@@ -4981,11 +4999,14 @@ static void PrepareLoadingTab(MainWindow* win, LoadArgs* args) {
         SetFrameTitleForTab(tab, false);
     }
     UpdateUiForCurrentTab(win);
+    StartupTraceMark("plt-update-ui-done");
 
     if (!IsWindowVisible(win->hwndFrame) && args->showWin) {
         ShowMainWindow(win, gGlobalPrefs->windowState);
     }
+    StartupTraceMark("plt-show-window-done");
     win->RedrawAll(true);
+    StartupTraceMark("plt-redraw-done");
 }
 
 static bool ShouldLoadDocumentAsync(const char* path, LoadArgs* args) {
@@ -5197,6 +5218,7 @@ static void LoadDocumentAsyncFinish(LoadDocumentAsyncData* d) {
     if (InterlockedExchange(&d->asyncFinishEntered, 1) != 0) {
         return;
     }
+    StartupTraceMark("load-finish");
     if (d->wndNotif) {
         WindowTab* tab = d->targetTab;
         if (d->args->showLoadingProgress && tab && IsWindowTabValid(tab) && tab->fontReloadProgressPending &&
@@ -5366,6 +5388,7 @@ static void OnFileCopyProgress(CopyProgressState* s, file::CopyProgress* p) {
 }
 
 static void LoadDocumentAsync(LoadDocumentAsyncData* d) {
+    StartupTraceMark("load-thread-begin");
     auto args = d->args;
     AtomicIntInc(&gDangerousThreadCount);
     MainWindow* win = args->win;
@@ -5396,7 +5419,9 @@ static void LoadDocumentAsync(LoadDocumentAsyncData* d) {
 
     EngineBase* engine = args->engine;
     if (!engine) {
+        StartupTraceMark("engine-create-begin");
         engine = CreateEngineFromFile(path, &pwdUI, chmInFixedUI);
+        StartupTraceMark("engine-create-end");
     }
 
     gArchiveProgressCb = {};
@@ -5418,9 +5443,12 @@ static void LoadDocumentAsync(LoadDocumentAsyncData* d) {
             // SetSidebarVisibility → LoadTocTree → GetToc freezes the UI for
             // multi-second textbook opens (e.g. ~2.6s / 7750 bookmarks).
             if (engine->kind == kindEngineMupdf && EngineMupdfHasOutline(engine)) {
+                StartupTraceMark("toc-begin");
                 engine->GetToc();
+                StartupTraceMark("toc-end");
             }
             args->ctrl = new DisplayModel(engine, win->cbHandler);
+            StartupTraceMark("dm-created");
             VerifyController(args->ctrl, path);
             gMostRecentlyOpenedDoc = args->ctrl;
             d->engine = nullptr;
@@ -5464,13 +5492,16 @@ void StartLoadDocument(LoadArgs* argsIn) {
     if (!win) {
         return;
     }
+    StartupTraceMark("maybe-create-window-done");
 
     auto wndNotif = ShowLoadingNotif(win, argsIn);
     UpdateAsyncLoadingProgress(wndNotif, argsIn, 10);
     LoadArgs* args = argsIn->Clone();
+    StartupTraceMark("loading-notif-done");
 
     bool willCreateNewTab = SettingsUseTabs() && !args->forceReuse;
     PrepareLoadingTab(win, args);
+    StartupTraceMark("prepare-loading-tab-done");
     if (win->CurrentTab()) {
         args->forceReuse = true;
     } else if (willCreateNewTab && win->tabsCtrl) {
@@ -5512,6 +5543,7 @@ void StartLoadDocument(LoadArgs* argsIn) {
     data->args = args;
     data->targetTab = win->CurrentTab();
     auto fn = MkFunc0<LoadDocumentAsyncData>(LoadDocumentAsync, data);
+    StartupTraceMark("start-load-thread");
     RunAsync(fn, "LoadDocumentThread");
 }
 
@@ -9190,6 +9222,7 @@ static void RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
             if (updateToolbars) {
                 RelayoutCaption(win);
             }
+            StartupTraceMark("rf-relayout-caption-done");
             rc.y += captionHeight;
             rc.dy -= captionHeight;
         } else if (win->tabsVisible) {
@@ -9290,6 +9323,7 @@ static void RelayoutFrame(MainWindow* win, bool updateToolbars, int sidebarDx) {
     dh.MoveWindow(win->hwndCanvas, rc.x, rc.y, rc.dx, rc.dy, TRUE, livePosFlags);
 
     dh.End();
+    StartupTraceMark("rf-deferwinpos-end-done");
 
     if (!liveSidebarDrag && GetDocumentLoadingNotification(win->hwndFrame, win->hwndCanvas)) {
         RaiseDocumentLoadingNotification(win->hwndFrame, win->hwndCanvas);

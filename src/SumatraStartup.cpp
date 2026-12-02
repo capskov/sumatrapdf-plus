@@ -1468,6 +1468,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE, _In_ LPST
     bool logFileBecauseDebug = false;
 
     supressThrowFromNew();
+    StartupTraceMark("winmain-entry");
 
     InitDynCalls();
     NoDllHijacking();
@@ -1748,6 +1749,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE, _In_ LPST
 
     LoadSettings();
     UpdateGlobalPrefs(flags);
+    StartupTraceMark("settings-history-loaded");
     if (gMyWindowWasEmbedded) {
         str::ReplaceWithCopy(&gGlobalPrefs->scrollbars, "windows");
     }
@@ -1943,9 +1945,11 @@ ContinueOpenWindow:
     }
 
     // below is code that might use libmupdf functions so try to load it eagerly
+    StartupTraceMark("libmupdf-load-begin");
     if (!LoadLibmupdf()) {
         ::ExitProcess(1);
     }
+    StartupTraceMark("libmupdf-load-end");
 
     if (restoreSession) {
         for (SessionData* data : *gInitialSessionData) {
@@ -2022,6 +2026,7 @@ ContinueOpenWindow:
     }
 
     gIsStartup = false;
+    StartupTraceMark("startup-loads-done");
 
     if (flags.fileNames.Size() > 0 && !win) {
         // failed to create any window, even though there

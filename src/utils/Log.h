@@ -26,4 +26,8 @@ void logValueSize(const char* name, i64 v);
 void logfa(const char* fmt, ...);
 void loga(const char* s);
 
+// Opt-in startup/phase tracing: set SUMATRA_TEST_STARTUP_TRACE=1 and run with
+// -log-to-file. Each mark logs elapsed ms since the first mark in the process.
+void StartupTraceMark(const char* label);
+
 void DestroyLogging();

@@ -5888,7 +5888,9 @@ bool EngineMupdf::LoadFromStream(fz_stream* stm, const char* nameHint, PasswordU
     fz_var(dx);
     fz_var(dy);
     fz_try(ctx) {
+        StartupTraceMark("fz-open-begin");
         _doc = fz_open_accelerated_document_with_stream(ctx, nameHint, stm, nullptr);
+        StartupTraceMark("fz-open-end");
         StyleMupdfReflowDocument(ctx, _doc, nameHint, FilePath(), ldxPt, ldyPt, lfontDyPt, displayDPI);
         pdfdoc = pdf_specifics(ctx, _doc);
         LayoutMupdfReflowDocument(ctx, _doc, displayDPI, ldxPt, ldyPt, lfontDyPt, &dx, &dy, nameHint);

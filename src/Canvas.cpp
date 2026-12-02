@@ -133,7 +133,7 @@ static TempStr AnnotationMetaTipTemp(const char* note, const char* author, time_
         s.AppendFmt("%s %s", _TRA("Author:"), author);
     }
     if (date > 0) {
-        struct tm tm{};
+        struct tm tm {};
         gmtime_s(&tm, &date);
         char buf[64];
         if (strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M UTC", &tm) > 0) {
@@ -4053,6 +4053,13 @@ static void OnPaintDocument(MainWindow* win) {
     bool fullPaint =
         ps.rcPaint.left <= 0 && ps.rcPaint.top <= 0 && ps.rcPaint.right >= canvas.dx && ps.rcPaint.bottom >= canvas.dy;
     NotifyEbookFontViewportPainted(win, viewportRendered && fullPaint, viewportFailed);
+    if (viewportRendered && fullPaint) {
+        static bool firstPaintDone = false;
+        if (!firstPaintDone) {
+            firstPaintDone = true;
+            StartupTraceMark("first-viewport-paint");
+        }
+    }
     if (paintTab && paintTab->fontReloadProgressPending && viewportRendered && !fullPaint) {
         ScheduleRepaint(win, 0);
     }

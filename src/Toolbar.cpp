@@ -2838,7 +2838,27 @@ void DrawSvgIcon(HDC hdc, const Rect& dest, TbIcon icon, COLORREF fgCol, COLORRE
     DeleteDC(memDC);
 }
 
+// Rasterizing every toolbar SVG twice (normal + disabled) on each window
+// creation / theme switch costs hundreds of ms. The result is a pure function
+// of (size, fg, bg), so cache a few rendered strips and reuse them. Callers
+// hand the bitmap to ImageList_Add (which copies it) and must NOT delete it.
+struct IconsBitmapCacheEntry {
+    int dx = 0;
+    int dy = 0;
+    COLORREF fg = 0;
+    COLORREF bg = 0;
+    HBITMAP hbmp = nullptr;
+};
+static IconsBitmapCacheEntry gIconsBitmapCache[4];
+static int gIconsBitmapCacheCount = 0;
+
 static HBITMAP BuildIconsBitmap(int dx, int dy, COLORREF fgCol, COLORREF bgCol) {
+    for (int i = 0; i < gIconsBitmapCacheCount; i++) {
+        IconsBitmapCacheEntry& e = gIconsBitmapCache[i];
+        if (e.dx == dx && e.dy == dy && e.fg == fgCol && e.bg == bgCol) {
+            return e.hbmp;
+        }
+    }
     fz_context* ctx = fz_new_context_windows();
     int nIcons = (int)TbIcon::kMax;
     int destDx = dx * nIcons;
@@ -2894,14 +2914,28 @@ static HBITMAP BuildIconsBitmap(int dx, int dy, COLORREF fgCol, COLORREF bgCol) 
     }
 
     fz_drop_context_windows(ctx);
+
+    // Store in the cache (bounded). ImageList_Add copies the strip, so evicting
+    // an older entry later is safe even if a toolbar still shows its copy.
+    int idx;
+    if (gIconsBitmapCacheCount < dimofi(gIconsBitmapCache)) {
+        idx = gIconsBitmapCacheCount++;
+    } else {
+        idx = 0;
+        DeleteObject(gIconsBitmapCache[0].hbmp);
+        for (int i = 1; i < gIconsBitmapCacheCount; i++) {
+            gIconsBitmapCache[i - 1] = gIconsBitmapCache[i];
+        }
+        idx = gIconsBitmapCacheCount - 1;
+    }
+    gIconsBitmapCache[idx] = {dx, dy, fgCol, bgCol, hbmp};
     return hbmp;
 }
 
 HIMAGELIST BuildStdToolbarImageList(int dx) {
     HIMAGELIST himl = ImageList_Create(dx, dx, ILC_COLOR32, (int)TbIcon::kMax, 0);
     HBITMAP hbmp = BuildIconsBitmap(dx, dx, ThemeWindowTextColor(), ThemeChromeBackgroundColor());
-    ImageList_Add(himl, hbmp, nullptr);
-    DeleteObject(hbmp);
+    ImageList_Add(himl, hbmp, nullptr); // copies; bitmap is cache-owned
     return himl;
 }
 
@@ -2941,8 +2975,7 @@ static int SetToolbarIconsImageList(MainWindow* win) {
     HIMAGELIST himl = ImageList_Create(dx, dx, ILC_COLOR32, kButtonsCount, 0);
     COLORREF bgCol = ThemeChromeBackgroundColor();
     HBITMAP hbmp = BuildIconsBitmap(dx, dx, ThemeWindowTextColor(), bgCol);
-    ImageList_Add(himl, hbmp, nullptr);
-    DeleteObject(hbmp);
+    ImageList_Add(himl, hbmp, nullptr); // copies; bitmap is cache-owned
     HIMAGELIST oldNormal = (HIMAGELIST)SendMessageW(hwndToolbar, TB_SETIMAGELIST, 0, (LPARAM)himl);
     if (oldNormal) {
         ImageList_Destroy(oldNormal);
@@ -2952,8 +2985,7 @@ static int SetToolbarIconsImageList(MainWindow* win) {
     // Supply an explicit gray image list so disabled buttons are unmistakable.
     HIMAGELIST disabled = ImageList_Create(dx, dx, ILC_COLOR32, kButtonsCount, 0);
     hbmp = BuildIconsBitmap(dx, dx, ThemeWindowTextDisabledColor(), bgCol);
-    ImageList_Add(disabled, hbmp, nullptr);
-    DeleteObject(hbmp);
+    ImageList_Add(disabled, hbmp, nullptr); // copies; bitmap is cache-owned
     HIMAGELIST oldDisabled = (HIMAGELIST)SendMessageW(hwndToolbar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)disabled);
     if (oldDisabled) {
         ImageList_Destroy(oldDisabled);
@@ -3047,7 +3079,9 @@ void CreateToolbar(MainWindow* win) {
     }
     SetWindowSubclass(win->hwndReBar, ToolbarNotifyWndProc, kToolbarNotifySubclassId, 0);
 
+    StartupTraceMark("ct-before-icons");
     int iconSize = SetToolbarIconsImageList(win);
+    StartupTraceMark("ct-after-icons");
 
     TBMETRICS tbMetrics{};
     tbMetrics.cbSize = sizeof(tbMetrics);
