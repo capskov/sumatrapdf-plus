@@ -17873,16 +17873,11 @@ static void FreePageEdit(fz_context* ctx, PdfPageOrderUndo* op) {
 }
 
 static void GetPageContentKeys(Vec<pdf_obj*>& keys) {
+    // Keep destination page geometry, inherited values, annotations and identity.
+    // Only replace content-related keys after validating the coordinate system.
     keys.Append(PDF_NAME(Contents));
     keys.Append(PDF_NAME(Resources));
-    keys.Append(PDF_NAME(MediaBox));
-    keys.Append(PDF_NAME(CropBox));
-    keys.Append(PDF_NAME(BleedBox));
-    keys.Append(PDF_NAME(TrimBox));
-    keys.Append(PDF_NAME(ArtBox));
-    keys.Append(PDF_NAME(Rotate));
     keys.Append(PDF_NAME(Group));
-    keys.Append(PDF_NAME(UserUnit));
 }
 
 // Snapshot the current values of the given page dictionary keys. Values are
@@ -17971,6 +17966,9 @@ static void RefreshPageContentAfterEdit(EngineMupdf* e, const Vec<int>& pages) {
             }
         }
         e->ClearTextCacheForPage(pageNo);
+        e->ClearOcrTried(pageNo);
+        e->SetOcrPageRotate(pageNo, 0);
+        if (pageNo <= e->scannedPageCache.Size()) e->scannedPageCache.At(pageNo - 1) = 0;
     }
     InterlockedIncrement(&e->pageStructureVersion);
     e->modifiedPdfToc = true;
@@ -18211,12 +18209,14 @@ bool EngineMupdfRedoPageEdit(EngineBase* engine) {
     return UndoOrRedoPageEdit(e, false);
 }
 
-static bool GetPageDisplayMetrics(fz_context* ctx, pdf_document* doc, int pageIndex, float* w, float* h, int* rot) {
+static bool GetPageDisplayMetrics(fz_context* ctx, pdf_document* doc, int pageIndex, float* w, float* h, int* rot,
+                                  fz_matrix* transform) {
     pdf_obj* page = pdf_lookup_page_obj(ctx, doc, pageIndex);
     if (!page) return false;
     fz_rect box{};
     fz_matrix ctm{};
     pdf_page_obj_transform(ctx, page, &box, &ctm);
+    *transform = ctm;
     box = fz_transform_rect(box, ctm);
     *w = box.x1 - box.x0;
     *h = box.y1 - box.y0;
@@ -18234,13 +18234,16 @@ static void ReplaceOnePageContent(fz_context* ctx, pdf_document* dst, pdf_docume
     pdf_obj* srcPage = pdf_lookup_page_obj(ctx, src, srcIndex);
     if (!dstPage || !srcPage) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
     for (auto* key : keys) {
-        pdf_obj* value = pdf_dict_get_inheritable(ctx, srcPage, key);
+        pdf_obj* value = key == PDF_NAME(Resources) ? pdf_dict_get_inheritable(ctx, srcPage, key)
+                                                    : pdf_dict_get(ctx, srcPage, key);
         if (value) {
             pdf_obj* grafted = pdf_graft_mapped_object(ctx, map, value);
             if (!grafted) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Failed to graft page content");
             pdf_dict_put_drop(ctx, dstPage, key, grafted);
+        } else if (key == PDF_NAME(Resources)) {
+            // Do not accidentally inherit the destination page tree's resources.
+            pdf_dict_put_drop(ctx, dstPage, key, pdf_new_dict(ctx, dst, 0));
         } else {
-            // Leave no stale local value that would shadow the source's inherited one.
             pdf_dict_del(ctx, dstPage, key);
         }
     }
@@ -18294,12 +18297,19 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
         for (int i = 0; i < targetPages.Size(); i++) {
             float tw = 0, th = 0, sw = 0, sh = 0;
             int tr = 0, sr = 0;
-            if (!GetPageDisplayMetrics(ctx, e->pdfdoc, targetPages[i] - 1, &tw, &th, &tr) ||
-                !GetPageDisplayMetrics(ctx, src, sourcePages[i] - 1, &sw, &sh, &sr)) {
+            fz_matrix tm{}, sm{};
+            if (!GetPageDisplayMetrics(ctx, e->pdfdoc, targetPages[i] - 1, &tw, &th, &tr, &tm) ||
+                !GetPageDisplayMetrics(ctx, src, sourcePages[i] - 1, &sw, &sh, &sr, &sm)) {
                 reject = kPageReplaceSourceError;
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "Unreadable page");
             }
-            if (tr != sr || fabsf(tw - sw) > 2.f || fabsf(th - sh) > 2.f) {
+            // Equal visible dimensions alone do not imply equal PDF coordinates.
+            // Preserve annotation/link locations by rejecting differing user units,
+            // crop origins or coordinate transforms instead of silently moving them.
+            if (tr != sr || fabsf(tw - sw) > 2.f || fabsf(th - sh) > 2.f ||
+                fabsf(tm.a - sm.a) > 0.00001f || fabsf(tm.b - sm.b) > 0.00001f ||
+                fabsf(tm.c - sm.c) > 0.00001f || fabsf(tm.d - sm.d) > 0.00001f ||
+                fabsf(tm.e - sm.e) > 0.1f || fabsf(tm.f - sm.f) > 0.1f) {
                 reject = kPageReplaceSizeMismatch;
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page size or rotation differs");
             }
