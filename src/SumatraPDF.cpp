@@ -1154,7 +1154,8 @@ void RebuildMenuBarForWindow(MainWindow* win) {
 static bool ShouldSaveThumbnail(FileState* ds) {
     // A text-only history needs no second PDF engine or preview bitmap.
     if (!gGlobalPrefs || !gGlobalPrefs->showStartPage || !SettingsRememberOpenedFiles() ||
-        str::EqI(gGlobalPrefs->homePageViewMode, "list")) return false;
+        str::EqI(gGlobalPrefs->homePageViewMode, "list"))
+        return false;
     // don't create thumbnails if we won't be needing them at all
     if (!HasPermission(Perm::SavePreferences)) {
         return false;
@@ -3182,6 +3183,24 @@ void ReloadDocument(MainWindow* win, bool autoRefresh) {
     // This only happens if gLazyLoading is true
     if (tab->IsAboutTab()) {
         return;
+    }
+
+    // An external file change must not silently discard unsaved page edits or
+    // annotations. Ask before reloading; declining keeps the in-memory document
+    // and the next external change will ask again.
+    if (tab->IsDocLoaded() && !IsStressTesting()) {
+        EngineBase* engine = tab->GetEngine();
+        if (engine && EngineHasUnsavedAnnotations(engine)) {
+            int answer = MessageBoxW(win->hwndFrame,
+                                     L"检测到文件已被外部修改，但当前文档有未保存的更改。\n"
+                                     L"重新加载会丢弃这些未保存的更改。\n\n是否仍要重新加载？",
+                                     L"SumatraPDF Plus", MB_YESNO | MB_ICONWARNING);
+            if (answer != IDYES) {
+                ShowWarningNotification(win->hwndFrame, _TRA("已保留未保存的更改，未重新加载外部修改。"),
+                                        kNotif5SecsTimeOut);
+                return;
+            }
+        }
     }
 
     tab->selectedAnnotation = nullptr;

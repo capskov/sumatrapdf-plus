@@ -302,6 +302,28 @@ if ($action -eq "fillsave") {
     exit 0
 }
 
+if ($action -eq "drag") {
+    $x1, $y1, $x2, $y2 = $arg -split ',', 4
+    $r = New-Object UiSmoke+R
+    [UiSmoke]::GetWindowRect($frame, [ref]$r) | Out-Null
+    [UiSmoke]::SetForegroundWindow($frame) | Out-Null
+    [UiSmoke]::SetCursorPos($r.l + [int]$x1, $r.t + [int]$y1) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [UiSmoke]::mouse_event(0x0002, 0, 0, 0, 0)
+    Start-Sleep -Milliseconds 200
+    $steps = 12
+    for ($i = 1; $i -le $steps; $i++) {
+        $xx = $r.l + [int]$x1 + ([int]$x2 - [int]$x1) * $i / $steps
+        $yy = $r.t + [int]$y1 + ([int]$y2 - [int]$y1) * $i / $steps
+        [UiSmoke]::SetCursorPos($xx, $yy) | Out-Null
+        Start-Sleep -Milliseconds 40
+    }
+    Start-Sleep -Milliseconds 300
+    [UiSmoke]::mouse_event(0x0004, 0, 0, 0, 0)
+    "dragged $x1,$y1 -> $x2,$y2"
+    exit 0
+}
+
 if ($action -eq "key") {
     $vk = [int]$arg
     [UiSmoke]::SetForegroundWindow($frame) | Out-Null
@@ -314,3 +336,5 @@ if ($action -eq "key") {
 }
 
 throw "unknown action $action"
+
+
