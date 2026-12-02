@@ -309,6 +309,13 @@ export const commands = [
     "CmdChangeCoverColor", "Change cover color",
     "CmdDeleteCover", "Delete cover",
     "CmdCopySelectionAsSingleParagraph", "Copy as One Paragraph",
+    "CmdUndoPageEdit", "Undo Page Edit",
+    "CmdRedoPageEdit", "Redo Page Edit",
+    "CmdPdfInsertPages", "Insert Pages From PDF...",
+    "CmdPdfReplacePages", "Replace Pages...",
+    "CmdPdfRotatePagesLeft", "Rotate Pages 90° Counterclockwise (Permanent)",
+    "CmdPdfRotatePagesRight", "Rotate Pages 90° Clockwise (Permanent)",
+    "CmdPdfInsertBlankPage", "Insert Blank Page",
     "CmdNone", "Do nothing",
 ];
 

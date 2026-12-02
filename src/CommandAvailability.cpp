@@ -601,6 +601,16 @@ CommandVisibility GetCommandVisibility(int cmdId, const AppCommandCtx& ctx, Comm
             EngineMupdfCanAdjustPageView(engine) ? CommandVisibility::Show : CommandVisibility::Disable;
         return MapForSurface(v, surface);
     }
+    if (cmdId == CmdUndoPageEdit || cmdId == CmdRedoPageEdit || cmdId == CmdPdfInsertPages ||
+        cmdId == CmdPdfReplacePages || cmdId == CmdPdfRotatePagesLeft || cmdId == CmdPdfRotatePagesRight ||
+        cmdId == CmdPdfInsertBlankPage) {
+        if (!ctx.isPdf) return CommandVisibility::Hide;
+        EngineBase* engine = ctx.tab ? ctx.tab->GetEngine() : nullptr;
+        if (!EngineMupdfCanEditPdfToc(engine)) return CommandVisibility::Disable;
+        if (cmdId == CmdUndoPageEdit && !EngineMupdfCanUndoPageOrder(engine)) return CommandVisibility::Disable;
+        if (cmdId == CmdRedoPageEdit && !EngineMupdfCanRedoPageEdit(engine)) return CommandVisibility::Disable;
+        return MapForSurface(CommandVisibility::Show, surface);
+    }
     if (!ctx.isPdf) {
         if (cmdId == CmdPdShowInfo || cmdId == CmdPdfBake || cmdId == CmdPdfCompress || cmdId == CmdPdfDecompress ||
             cmdId == CmdPdfEncrypt || cmdId == CmdPdfDecrypt || cmdId == CmdPdfDeletePages ||

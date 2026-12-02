@@ -346,6 +346,26 @@ ByteSlice EngineMupdfCopyPages(EngineBase*, const Vec<int>& pages);
 bool EngineMupdfEditPageOrder(EngineBase*, const Vec<int>& order, ByteSlice paste, int insertAt);
 bool EngineMupdfUndoPageOrder(EngineBase*);
 bool EngineMupdfCanUndoPageOrder(EngineBase*);
+bool EngineMupdfRedoPageEdit(EngineBase*);
+bool EngineMupdfCanRedoPageEdit(EngineBase*);
+
+// Replace page content in place (equal page count, same size and rotation).
+// targetPages and sourcePages are 1-based and must have the same length.
+enum {
+    kPageReplaceOk = 0,
+    kPageReplaceNotAvailable = -1,
+    kPageReplaceBadArgs = -2,
+    kPageReplaceSourceError = -3,
+    kPageReplaceSizeMismatch = -4,
+    kPageReplaceFailed = -5,
+};
+int EngineMupdfReplacePages(EngineBase*, const Vec<int>& targetPages, ByteSlice sourceData,
+                            const Vec<int>& sourcePages);
+// Page count of an external PDF, or -1 if it cannot be opened.
+int EngineMupdfGetFilePageCount(EngineBase*, const char* path);
+// Permanent page rotation (changes /Rotate and the saved PDF, not the view).
+bool EngineMupdfRotatePages(EngineBase*, const Vec<int>& pages, int deltaCw);
+bool EngineMupdfInsertBlankPages(EngineBase*, int at, int count);
 
 ByteSlice EngineMupdfImportPageData(EngineBase*, ByteSlice data);
 

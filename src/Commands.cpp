@@ -319,6 +319,13 @@ static SeqStrings gCommandNames =
     "CmdChangeCoverColor\0"
     "CmdDeleteCover\0"
     "CmdCopySelectionAsSingleParagraph\0"
+    "CmdUndoPageEdit\0"
+    "CmdRedoPageEdit\0"
+    "CmdPdfInsertPages\0"
+    "CmdPdfReplacePages\0"
+    "CmdPdfRotatePagesLeft\0"
+    "CmdPdfRotatePagesRight\0"
+    "CmdPdfInsertBlankPage\0"
     "CmdNone\0"
     "\0";
 
@@ -628,6 +635,13 @@ static i32 gCommandIds[] = {
     CmdChangeCoverColor,
     CmdDeleteCover,
     CmdCopySelectionAsSingleParagraph,
+    CmdUndoPageEdit,
+    CmdRedoPageEdit,
+    CmdPdfInsertPages,
+    CmdPdfReplacePages,
+    CmdPdfRotatePagesLeft,
+    CmdPdfRotatePagesRight,
+    CmdPdfInsertBlankPage,
     CmdNone,
 };
 
@@ -937,6 +951,13 @@ SeqStrings gCommandDescriptions =
     "Change cover color\0"
     "Delete cover\0"
     "Copy as One Paragraph\0"
+    "Undo Page Edit\0"
+    "Redo Page Edit\0"
+    "Insert Pages From PDF...\0"
+    "Replace Pages...\0"
+    "Rotate Pages 90° Counterclockwise (Permanent)\0"
+    "Rotate Pages 90° Clockwise (Permanent)\0"
+    "Insert Blank Page\0"
     "Do nothing\0"
     "\0";
 // clang-format on

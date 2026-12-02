@@ -11,15 +11,30 @@
 - 本轮交接前最新已知提交：c659f924d671a7f4dd1a8e10450b590974f8ab53。
 - GitHub compare 验证：交接前相对 main ahead 16、behind 0；11 个源码/配置文件、2 个文档变更。后续以实际分支 HEAD 为准。
 - 已有实际源码修改，不是空项目，也不需要另建仓库、再 Fork 或重新设计 GUI。所有已知修改已进入该分支。
-- 尚未执行 Windows C++ 编译、单元测试、GUI 截图验证、实际性能测试。以下“已改”均指已提交源码，不代表运行时通过。
+- 2026-12-02 本轮已在 Windows 本机完成首次真实构建：VS2022 v143 + Windows SDK 10.0.22621 + Bun + Rust（清华镜像）。`bun ./cmd/build.ts` 通过，产物 `out\dbg64\SumatraPDF-Plus.exe`。尚未执行完整回归、性能基准或 Release 打包；以下“已实现”均以源码与冒烟启动为准，不代表全部场景通过。
 - GitHub Issues 当前禁用（创建返回 410），因此开发任务、状态和交接以仓库 Markdown 为准；不要误报 Issue 已发布。
+
+## 1.1 本轮实际进展（2026-12-02）
+
+已实现并通过编译/启动冒烟：
+
+- 构建兼容：`cmd/build.ts` 从只探测 VS2026 改为 `detectVisualStudio()`（优先 VS2022，其次 VS2026），适配 v143 工程。
+- 页面编辑引擎（`src/EngineMupdf.cpp/.h`）：新增原地替换页内容（`EngineMupdfReplacePages`）、永久旋转（`EngineMupdfRotatePages`）、插入空白页（`EngineMupdfInsertBlankPages`）、外部 PDF 页数读取；统一 undo/redo 历史，页序与页面内容快照共用一个 32 条上限的事务栈，新编辑清空 redo。
+- 替换语义：等页数、目标/来源有效尺寸差 >2pt 或归一化 `/Rotate` 不同即拒绝；按 Contents/Resources/MediaBox/CropBox/Rotate/Group/UserUnit 等键 graft，保留目标 `/Parent` 与 `/Annots`，不做栅格化。
+- 共享控制器（`src/PageEdit.cpp/.h`）：异步 `PageEditJob` 统一删除/撤销/重做/旋转/插入/复制/剪切/替换入口；完成回调统一刷新渲染缓存、页面结构、目录、页码、工具栏、缩略图并重绘；启动前暂停渲染、取消查找/渲染并禁用窗口。
+- 命令与入口：新增 `CmdUndoPageEdit`、`CmdRedoPageEdit`、`CmdPdfInsertPages`、`CmdPdfReplacePages`、`CmdPdfRotatePagesLeft/Right`、`CmdPdfInsertBlankPage`；阅读右键与缩略图右键已接入；Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z。
+- 工具栏：9 个“图标 + 中文短标签”按钮（打开/保存/撤销/重做/删除/提取/插入/替换/旋转），修复 Win32 工具栏 `BTNS_SHOWTEXT` 必须使用字符串池索引的问题；自绘文本；窄窗口溢出优先级调整为优先保留撤销/重做/删除/提取/旋转，插入/替换先进入溢出菜单。
+- GUI 冒烟：默认缩略图侧栏、蓝色选中、灰蓝主题、宽/窄窗口工具栏均已截图验证（本地 `build-logs/`，不提交）。
+- 合成测试数据：`tests/gen_pageedit_testdata.py` 生成 6 页 base（含书签/内部链接/横纵页/矢量线/可搜索文字）、3 页 source、3 页尺寸不匹配样本及 300 页 CAD 风格性能样本。
+
+尚未完成（继续按 HANDOFF 顺序推进）：替换/撤销/重做的真实交互回归；两套删除/提取路径（PdfTools 文件输出与内存事务）统一；模块精简；OCR 自动路径彻底关闭；缓存/线程实测；Release 便携包、性能对比报告。
 
 ## 2. 已提交改动清单
 
 | 文件 | 已改内容 | 验证或剩余工作 |
 | --- | --- | --- |
 | src/Theme.cpp | Light-White 灰蓝配色；侧栏 #F8F9FB、分隔线 #D7DCE3、选中 #DBEAFE、强调色 #245BA6 | 校验所有原生控件、菜单、深色主题、用户自定义背景 |
-| src/Toolbar.cpp | 保存（CmdSaveAnnotations）、删除、提取、页面调整、缩略图、手动单页 OCR；移除智能文档色彩、自动 OCR 和朗读的内置按钮；缩略图按钮 checked state | 目前仍沿用原生图标工具栏，并非设计图完整文字布局；检查溢出、可用状态、保存语义，补齐插入/替换/撤销重做 |
+| src/Toolbar.cpp | 保存、删除、提取、页面调整、缩略图、手动 OCR；移除智能文档色彩/自动 OCR/朗读内置按钮；新增 9 个“图标+中文短标签”按钮与自绘文本；溢出优先级按页面工具优先 | 已在 800/1100/1500/1900px 与 100% DPI 截屏检查，125/150/200% DPI 与深色主题待测 |
 | src/SvgIcons.h / .cpp | 增加 PageExtract 枚举与匹配 SVG 图标（末尾追加） | 确认枚举和图标数组一一对应、DPI 下清晰 |
 | src/SidebarThumbs.cpp | 缩略图选中背景与边框 | 保留原有多选、拖动、页面操作，核实背景绘制和缓存，不重写成熟逻辑 |
 | src/SumatraPDF.cpp | DefaultSidebarForLoadedTab 中 PDF 优先缩略图，不再在该路径为决定侧栏读取目录 | 核查 LoadTabSidebarView / ResolveRestoredSidebarVisibility / 会话恢复 / 手动关闭的交互，避免覆盖明确的历史选择 |

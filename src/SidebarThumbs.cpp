@@ -32,6 +32,7 @@
 #include "SvgIcons.h"
 #include "Translations.h"
 #include "SidebarThumbs.h"
+#include "PageEdit.h"
 #include "OverlayScrollbar.h"
 #include "InlineTranslate.h"
 #include "EngineAll.h"
@@ -215,6 +216,29 @@ static SidebarThumbsWnd* ThumbsFromWin(MainWindow* win) {
         return nullptr;
     }
     return (SidebarThumbsWnd*)GetWindowLongPtr(win->hwndSidebarThumbs, GWLP_USERDATA);
+}
+
+Vec<int> SidebarThumbsSelectedPages(MainWindow* win) {
+    Vec<int> pages;
+    auto* t = ThumbsFromWin(win);
+    if (!t || t->busy) return pages;
+    for (int p : t->selected) pages.Append(p);
+    return pages;
+}
+
+static void ClearThumbSlots(SidebarThumbsWnd* t);
+
+void SidebarThumbsAfterPageEdit(MainWindow* win) {
+    auto* t = ThumbsFromWin(win);
+    if (!t || !win->ctrl) return;
+    ClearThumbSlots(t);
+    t->generation++;
+    t->selected.Reset();
+    int page = win->ctrl->CurrentPageNo();
+    t->selected.Append(page);
+    t->anchor = page;
+    t->followedPage = 0;
+    InvalidateRect(t->hwnd, nullptr, FALSE);
 }
 
 static void ClearThumbSlots(SidebarThumbsWnd* t) {
@@ -649,7 +673,12 @@ enum ThumbPageAction {
     ThumbInsertAfter,
     ThumbPasteImage,
     ThumbExtract,
-    ThumbOcr
+    ThumbOcr,
+    ThumbRedo,
+    ThumbReplace,
+    ThumbBlankAfter,
+    ThumbRotateLeftPerm,
+    ThumbRotateRightPerm
 };
 
 static UINT PageClipboardFormat() {
@@ -1002,6 +1031,13 @@ static void ThumbContextMenu(SidebarThumbsWnd* t, LPARAM lp) {
     AppendMenuW(menu, enabled, ThumbDelete, _TRW("Delete pages\tDelete"));
     AppendMenuW(menu, MF_STRING | (EngineMupdfCanUndoPageOrder(t->win->CurrentTab()->GetEngine()) ? 0 : MF_GRAYED),
                 ThumbUndo, _TRW("Undo page edit\tCtrl+Z"));
+    AppendMenuW(menu, MF_STRING | (EngineMupdfCanRedoPageEdit(t->win->CurrentTab()->GetEngine()) ? 0 : MF_GRAYED),
+                ThumbRedo, _TRW("Redo page edit\tCtrl+Y"));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, ThumbReplace, _TRW("替换选中页面…"));
+    AppendMenuW(menu, MF_STRING, ThumbBlankAfter, _TRW("在选中页后插入空白页"));
+    AppendMenuW(menu, MF_STRING, ThumbRotateRightPerm, _TRW("顺时针永久旋转90°"));
+    AppendMenuW(menu, MF_STRING, ThumbRotateLeftPerm, _TRW("逆时针永久旋转90°"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, ThumbSelectAll, _TRW("Select all\tCtrl+A"));
     MarkMenuOwnerDraw(menu);
@@ -1014,6 +1050,15 @@ static void ThumbContextMenu(SidebarThumbsWnd* t, LPARAM lp) {
         } else {
             OcrScheduleSelectedPages(t->win, t->selected);
         }
+    } else if (command == ThumbRedo) {
+        PageEditRedo(t->win);
+    } else if (command == ThumbReplace) {
+        PageEditShowReplaceDialog(t->win, 0);
+    } else if (command == ThumbBlankAfter) {
+        int at = t->selected.IsEmpty() ? t->win->ctrl->CurrentPageNo() : t->selected.Last();
+        PageEditInsertBlank(t->win, at, 1);
+    } else if (command == ThumbRotateLeftPerm || command == ThumbRotateRightPerm) {
+        PageEditRotate(t->win, t->selected, command == ThumbRotateRightPerm);
     } else if (command) {
         ThumbStartAction(t, command);
     }

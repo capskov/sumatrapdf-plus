@@ -562,6 +562,35 @@ static const char* gIconPageExtract =
   <path d="M12 4H5V20H12M9 12H21M17 8L21 12L17 16" />
 </svg>)";
 
+static const char* gIconPageInsert =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1.1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
+  <path d="M9 3H5v18h8M13 3h3l4 4v4" />
+  <path d="M16 12v8M12 16h8" />
+</svg>)";
+
+static const char* gIconPageReplace =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1.1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
+  <rect x="3" y="4" width="8" height="16" rx="1" />
+  <rect x="13" y="4" width="8" height="16" rx="1" />
+  <path d="M7 9h4M9 7v4M16 15h-4" />
+</svg>)";
+
+static const char* gIconUndo =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="0.9" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
+  <path d="M9 14l-4 -4l4 -4" />
+  <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
+</svg>)";
+
+static const char* gIconRedo =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="0.9" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
+  <path d="M15 14l4 -4l-4 -4" />
+  <path d="M19 10h-11a4 4 0 1 0 0 8h1" />
+</svg>)";
+
 static const char* gIconTrash =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <rect x="0" y="0" width="24" height="24" stroke="none"></rect>
@@ -743,6 +772,10 @@ static const char* gIcons[] = {
     gIconLayoutFacing,
     gIconEpubParagraphLayout,
     gIconPageExtract,
+    gIconPageInsert,
+    gIconPageReplace,
+    gIconUndo,
+    gIconRedo,
 };
 // clang-format on
 

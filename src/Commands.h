@@ -314,7 +314,14 @@ enum {
     CmdChangeCoverColor = 503,
     CmdDeleteCover = 504,
     CmdCopySelectionAsSingleParagraph = 505,
-    CmdNone = 506,
+    CmdUndoPageEdit = 506,
+    CmdRedoPageEdit = 507,
+    CmdPdfInsertPages = 508,
+    CmdPdfReplacePages = 509,
+    CmdPdfRotatePagesLeft = 510,
+    CmdPdfRotatePagesRight = 511,
+    CmdPdfInsertBlankPage = 512,
+    CmdNone = 513,
 
     /* range for file history */
     CmdFileHistoryFirst,

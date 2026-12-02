@@ -58,3 +58,7 @@ docs/md/.obsidian
 /ocr/*.dll
 /ocr/*.pdb
 /out/**/ocr/
+
+# local build logs and UI screenshots
+build-logs/
+

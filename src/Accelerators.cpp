@@ -223,6 +223,9 @@ ACCEL gBuiltInAccelerators[] = {
     {FCONTROL | FVIRTKEY, 'N', CmdNewWindow},
     {FSHIFT | FCONTROL | FVIRTKEY, 'N', CmdDuplicateInNewWindow},
     {FCONTROL | FVIRTKEY, 'S', CmdSaveAs},
+    {FCONTROL | FVIRTKEY, 'Z', CmdUndoPageEdit},
+    {FCONTROL | FVIRTKEY, 'Y', CmdRedoPageEdit},
+    {FSHIFT | FCONTROL | FVIRTKEY, 'Z', CmdRedoPageEdit},
     //{FSHIFT | FCONTROL | FVIRTKEY, 'S', CmdCreateShortcutToFile},
 
     {FCONTROL | FVIRTKEY, 'A', CmdSelectAll},

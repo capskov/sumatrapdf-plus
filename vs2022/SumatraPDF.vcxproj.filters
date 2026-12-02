@@ -654,6 +654,9 @@
     <ClCompile Include="..\src\SidebarThumbs.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\PageEdit.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\FileHistory.cpp">
       <Filter>src</Filter>
     </ClCompile>

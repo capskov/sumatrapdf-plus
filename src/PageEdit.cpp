@@ -1,0 +1,738 @@
+/* Copyright 2026 the SumatraPDF project authors (see AUTHORS file).
+   License: GPLv3 */
+
+#include "utils/BaseUtil.h"
+#include "utils/Dpi.h"
+#include "utils/ThreadUtil.h"
+#include "utils/UITask.h"
+#include "utils/WinUtil.h"
+#include "utils/FileUtil.h"
+
+#include "wingui/UIModels.h"
+#include "wingui/Layout.h"
+#include "wingui/WinGui.h"
+
+#include "Settings.h"
+#include "DocController.h"
+#include "EngineBase.h"
+#include "GlobalPrefs.h"
+#include "AppSettings.h"
+#include "SumatraPDF.h"
+#include "MainWindow.h"
+#include "WindowTab.h"
+#include "DisplayModel.h"
+#include "RenderCache.h"
+#include "TableOfContents.h"
+#include "Translations.h"
+#include "SidebarThumbs.h"
+#include "EngineAll.h"
+#include "Toolbar.h"
+#include "Selection.h"
+#include "SelectionToolbar.h"
+#include "ProgressUpdateUI.h"
+#include "TextSelection.h"
+#include "TextSearch.h"
+#include "SearchAndDDE.h"
+#include "OcrService.h"
+#include "Commands.h"
+#include "AppDialogTheme.h"
+#include "PageEdit.h"
+
+// Page clipboard format is shared with the thumbnail sidebar.
+static UINT PageClipboardFormat() {
+    return RegisterClipboardFormatW(L"SumatraPDF-Plus.Pages.v1");
+}
+
+bool WritePageClipboardData(HWND hwnd, ByteSlice data) {
+    if (!data.size() || !OpenClipboard(hwnd)) return false;
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, data.size() + sizeof(u64));
+    bool ok = false;
+    if (memory) {
+        auto* dst = (u8*)GlobalLock(memory);
+        if (dst) {
+            u64 size = data.size();
+            memcpy(dst, &size, sizeof(size));
+            memcpy(dst + sizeof(size), data.data(), data.size());
+            GlobalUnlock(memory);
+            if (EmptyClipboard() && SetClipboardData(PageClipboardFormat(), memory)) ok = true;
+        }
+        if (!ok) GlobalFree(memory);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+ByteSlice ReadPageClipboardData(HWND hwnd) {
+    ByteSlice result;
+    if (!OpenClipboard(hwnd)) return result;
+    HGLOBAL memory = GetClipboardData(PageClipboardFormat());
+    SIZE_T total = memory ? GlobalSize(memory) : 0;
+    auto* src = memory ? (u8*)GlobalLock(memory) : nullptr;
+    if (src && total >= sizeof(u64)) {
+        u64 size;
+        memcpy(&size, src, sizeof(size));
+        if (size && size <= total - sizeof(size) && size <= 256 * 1024 * 1024) {
+            result = ByteSlice((u8*)memdup(src + sizeof(size), (size_t)size), (size_t)size);
+        }
+    }
+    if (src) GlobalUnlock(memory);
+    CloseClipboard();
+    return result;
+}
+
+bool PageEditHasPageClipboard() {
+    return IsClipboardFormatAvailable(PageClipboardFormat());
+}
+
+// Parse a page list like "1,3-8,13-N" (N = last page). Pages come back sorted
+// and unique; false means bad syntax or a page out of range.
+bool ParsePdfPageList(const char* s, int pageCount, Vec<int>& pages) {
+    pages.Reset();
+    if (str::IsEmptyOrWhiteSpace(s) || pageCount < 1) return false;
+    StrVec parts;
+    Split(&parts, s, ",", true);
+    if (parts.Size() == 0) return false;
+    for (char* part : parts) {
+        str::TrimWSInPlace(part, str::TrimOpt::Both);
+        if (str::IsEmpty(part)) return false;
+        char* dash = (char*)str::FindChar(part, '-');
+        if (dash) {
+            *dash = 0;
+            char* startStr = part;
+            char* endStr = dash + 1;
+            str::TrimWSInPlace(startStr, str::TrimOpt::Both);
+            str::TrimWSInPlace(endStr, str::TrimOpt::Both);
+            if (str::IsEmpty(startStr)) return false;
+            int start = str::EqI(startStr, "N") ? pageCount : -1;
+            if (start < 0) start = str::Parse(startStr, "%d%$", &start) ? start : -1;
+            int end = (str::IsEmpty(endStr) || str::EqI(endStr, "N")) ? pageCount : -1;
+            if (end < 0) end = str::Parse(endStr, "%d%$", &end) ? end : -1;
+            if (start < 1 || start > pageCount || end < 1 || end > pageCount || start > end) return false;
+            for (int i = start; i <= end; i++) pages.Append(i);
+        } else {
+            int page = str::EqI(part, "N") ? pageCount : -1;
+            if (page < 0) page = str::Parse(part, "%d%$", &page) ? page : -1;
+            if (page < 1 || page > pageCount) return false;
+            pages.Append(page);
+        }
+    }
+    if (pages.IsEmpty()) return false;
+    pages.SortTyped([](const int* a, const int* b) -> int { return *a - *b; });
+    Vec<int> unique;
+    int prev = -1;
+    for (int p : pages) {
+        if (p != prev) unique.Append(p);
+        prev = p;
+    }
+    pages = unique;
+    return true;
+}
+
+TempStr FormatPdfPageListTemp(const Vec<int>& pages) {
+    StrBuilder out;
+    int start = -1, prev = -1;
+    for (int p : pages) {
+        if (start >= 0 && p == prev + 1) {
+            prev = p;
+            continue;
+        }
+        if (start >= 0) {
+            out.AppendFmt("%d", start);
+            if (prev != start) out.AppendFmt("-%d", prev);
+            out.Append(",");
+        }
+        start = p;
+        prev = p;
+    }
+    if (start >= 0) {
+        out.AppendFmt("%d", start);
+        if (prev != start) out.AppendFmt("-%d", prev);
+    }
+    return str::DupTemp(out.Get());
+}
+
+bool PageEditAvailable(MainWindow* win) {
+    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return false;
+    return EngineMupdfCanEditPdfToc(win->AsFixed()->GetEngine());
+}
+
+bool PageEditCanUndo(MainWindow* win) {
+    if (!PageEditAvailable(win)) return false;
+    return EngineMupdfCanUndoPageOrder(win->AsFixed()->GetEngine());
+}
+
+bool PageEditCanRedo(MainWindow* win) {
+    if (!PageEditAvailable(win)) return false;
+    return EngineMupdfCanRedoPageEdit(win->AsFixed()->GetEngine());
+}
+
+Vec<int> PageEditSelectedOrCurrent(MainWindow* win, int pageNo) {
+    Vec<int> pages;
+    if (win && win->hwndSidebarThumbs) {
+        pages = SidebarThumbsSelectedPages(win);
+    }
+    if (pages.IsEmpty()) {
+        int page = pageNo > 0 ? pageNo : (win && win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+        pages.Append(page);
+    }
+    return pages;
+}
+
+struct PageEditJob {
+    HWND owner = nullptr;
+    MainWindow* win = nullptr;
+    WindowTab* tab = nullptr;
+    DisplayModel* dm = nullptr;
+    EngineBase* engine = nullptr;
+    Vec<int> pages, sourcePages, order;
+    ByteSlice data, clipboard;
+    AutoFreeStr path;
+    int action = 0, at = 0, gotoPage = 1, result = 0;
+    bool ok = false, ownerEnabled = false, paused = false;
+    ~PageEditJob() {
+        data.Free();
+        clipboard.Free();
+        engine->Release();
+    }
+};
+
+static bool PageEditValidate(MainWindow* win, bool needsOcrSafe) {
+    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return false;
+    EngineBase* engine = win->AsFixed()->GetEngine();
+    if (!EngineMupdfCanEditPdfToc(engine)) {
+        MessageBoxWarning(win->hwndFrame, _TRA("The current document cannot be edited."), _TRA("Pages"));
+        return false;
+    }
+    if (needsOcrSafe && engine->HasUnsavedOcrText()) {
+        MessageBoxWarning(win->hwndFrame, _TRA("Save the recognized text before changing pages."), _TRA("Pages"));
+        return false;
+    }
+    if (needsOcrSafe) {
+        for (int p = 1; p <= engine->PageCount(); p++) {
+            if (OcrPageIsPending(engine, p)) {
+                MessageBoxWarning(win->hwndFrame, _TRA("Wait for text recognition to finish before editing pages."),
+                                  _TRA("Pages"));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static void PageEditRefresh(MainWindow* win, DisplayModel* dm, WindowTab* tab, int page, bool refreshToc) {
+    if (!win || !dm) return;
+    gRenderCache->FreeForDisplayModel(dm);
+    dm->RefreshPageStructure(page);
+    if (tab) tab->askedToSaveAnnotations = false;
+    if (refreshToc) {
+        ClearTocBox(win);
+        LoadTocTree(win);
+    }
+    UpdateToolbarPageText(win, dm->PageCount());
+    ToolbarUpdateStateForWindow(win, false);
+    SidebarThumbsAfterPageEdit(win);
+    win->RedrawAll(true);
+}
+
+static void PageEditFinished(PageEditJob* job) {
+    AutoDelete cleanup(job);
+    if (!IsMainWindowValid(job->win)) return;
+    if (job->ownerEnabled && IsWindow(job->owner)) EnableWindow(job->owner, TRUE);
+    WindowTab* tab = job->win->CurrentTab();
+    if (tab != job->tab || !tab || tab->AsFixed() != job->dm) return;
+    job->dm->pauseRendering = job->paused;
+
+    if (job->action == PageEditActCopy || job->action == PageEditActCut) {
+        if (job->ok) {
+            job->ok = WritePageClipboardData(job->win->hwndFrame, job->clipboard);
+        }
+    }
+
+    if (job->ok && job->action != PageEditActCopy) {
+        PageEditRefresh(job->win, job->dm, job->tab, job->gotoPage, true);
+    }
+
+    if (!job->ok) {
+        const char* msg = _TRA("Unable to edit the selected pages.");
+        if (job->action == PageEditActReplace) {
+            switch (job->result) {
+                case kPageReplaceNotAvailable:
+                    msg = _TRA("This document cannot be edited.");
+                    break;
+                case kPageReplaceBadArgs:
+                    msg = _TRA("The page ranges are not valid.");
+                    break;
+                case kPageReplaceSourceError:
+                    msg = _TRA("The source PDF could not be read (it may be encrypted).");
+                    break;
+                case kPageReplaceSizeMismatch:
+                    msg = _TRA("Target and source pages must have the same size and orientation.");
+                    break;
+                default:
+                    msg = _TRA("Replacing pages failed. The document was not changed.");
+                    break;
+            }
+        }
+        MessageBoxWarning(job->win->hwndFrame, msg, _TRA("Pages"));
+    }
+    ToolbarUpdateStateForWindow(job->win, false);
+}
+
+static void PageEditWorker(PageEditJob* job) {
+    EngineBase* engine = job->engine;
+    switch (job->action) {
+        case PageEditActUndo:
+            job->ok = EngineMupdfUndoPageOrder(engine);
+            break;
+        case PageEditActRedo:
+            job->ok = EngineMupdfRedoPageEdit(engine);
+            break;
+        case PageEditActRotateLeft:
+            job->ok = EngineMupdfRotatePages(engine, job->pages, -90);
+            break;
+        case PageEditActRotateRight:
+            job->ok = EngineMupdfRotatePages(engine, job->pages, 90);
+            break;
+        case PageEditActInsertBlank:
+            job->ok = EngineMupdfInsertBlankPages(engine, job->at, (int)job->pages.Size());
+            break;
+        case PageEditActCopy:
+            job->clipboard = EngineMupdfCopyPages(engine, job->pages);
+            job->ok = job->clipboard.size() > 0;
+            break;
+        case PageEditActCut:
+            job->clipboard = EngineMupdfCopyPages(engine, job->pages);
+            if (!job->clipboard.size()) break;
+            gRenderCache->WaitForRenderingComplete(job->dm);
+            job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
+            break;
+        case PageEditActDelete:
+            gRenderCache->WaitForRenderingComplete(job->dm);
+            job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
+            break;
+        case PageEditActInsert: {
+            ByteSlice source = file::ReadFile(job->path);
+            ByteSlice imported = EngineMupdfImportPageData(engine, source);
+            source.Free();
+            if (!imported.size()) break;
+            gRenderCache->WaitForRenderingComplete(job->dm);
+            job->ok = EngineMupdfEditPageOrder(engine, job->order, imported, job->at);
+            break;
+        }
+        case PageEditActReplace: {
+            job->data = file::ReadFile(job->path);
+            if (!job->data.size()) {
+                job->result = kPageReplaceSourceError;
+                break;
+            }
+            gRenderCache->WaitForRenderingComplete(job->dm);
+            job->result = EngineMupdfReplacePages(engine, job->pages, job->data, job->sourcePages);
+            job->ok = job->result == kPageReplaceOk;
+            break;
+        }
+    }
+    uitask::Post(MkFunc0<PageEditJob>(PageEditFinished, job), "PageEditFinished");
+}
+
+static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
+    WindowTab* tab = win->CurrentTab();
+    EngineBase* engine = tab->GetEngine();
+    job->tab = tab;
+    job->dm = tab->AsFixed();
+    job->engine = engine;
+    engine->AddRef();
+    job->owner = win->hwndFrame;
+    job->win = win;
+    job->gotoPage = limitValue(job->gotoPage, 1, engine->PageCount());
+
+    AbortFinding(win, true, true, true);
+    SendMessageW(win->hwndFrame, WM_COMMAND, CmdStopReadAloud, 0);
+    DeleteSelectionToolbar(win);
+    DeleteOldSelectionInfo(win, true);
+    win->annotationUnderCursor = nullptr;
+    win->linkOnLastButtonDown = nullptr;
+    win->imageDragElement = nullptr;
+
+    job->paused = job->dm->pauseRendering;
+    job->dm->pauseRendering = true;
+    job->ownerEnabled = IsWindowEnabled(job->owner);
+    EnableWindow(job->owner, FALSE);
+    if (job->action != PageEditActCopy) {
+        EngineMupdfInvalidatePageStructurePreview(engine);
+    }
+    gRenderCache->CancelRendering(job->dm);
+    RunAsync(MkFunc0<PageEditJob>(PageEditWorker, job), "PageEdit");
+}
+
+void PageEditDelete(MainWindow* win, Vec<int> pages) {
+    if (!PageEditValidate(win, true) || pages.IsEmpty()) return;
+    EngineBase* engine = win->CurrentTab()->GetEngine();
+    int pageCount = engine->PageCount();
+    Vec<int> unique;
+    for (int p = 1; p <= pageCount; p++) {
+        if (pages.Contains(p)) unique.Append(p);
+    }
+    if (unique.IsEmpty()) return;
+    if ((int)unique.Size() >= pageCount) {
+        MessageBoxWarning(win->hwndFrame, _TRA("Keep at least one page in the document."), _TRA("Pages"));
+        return;
+    }
+    if (AppMessageBoxW(win->hwndFrame, ToWStrTemp(str::FormatTemp(_TRA("Delete %d selected page(s)?"), unique.Size())),
+                       _TRW("Delete pages"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        return;
+    }
+    auto* job = new PageEditJob;
+    job->action = PageEditActDelete;
+    job->pages = unique;
+    for (int p = 1; p <= pageCount; p++) {
+        if (!unique.Contains(p)) job->order.Append(p);
+    }
+    job->gotoPage = limitValue(unique[0], 1, pageCount - (int)unique.Size());
+    StartPageEditJob(job, win);
+}
+
+void PageEditRotate(MainWindow* win, Vec<int> pages, bool clockwise) {
+    if (!PageEditValidate(win, false) || pages.IsEmpty()) return;
+    auto* job = new PageEditJob;
+    job->action = clockwise ? PageEditActRotateRight : PageEditActRotateLeft;
+    job->pages = pages;
+    job->gotoPage = pages[0];
+    StartPageEditJob(job, win);
+}
+
+void PageEditInsertBlank(MainWindow* win, int at, int count) {
+    if (!PageEditValidate(win, false) || count < 1) return;
+    auto* job = new PageEditJob;
+    job->action = PageEditActInsertBlank;
+    job->at = limitValue(at, 0, win->ctrl->PageCount());
+    for (int i = 0; i < count; i++) job->pages.Append(0);
+    job->gotoPage = job->at + 1;
+    StartPageEditJob(job, win);
+}
+
+void PageEditInsert(MainWindow* win, int at, const char* path, Vec<int> sourcePages) {
+    if (!PageEditValidate(win, true) || str::IsEmpty(path) || sourcePages.IsEmpty()) return;
+    auto* job = new PageEditJob;
+    job->action = PageEditActInsert;
+    job->path.Set(str::Dup(path));
+    job->at = limitValue(at, 0, win->ctrl->PageCount());
+    job->sourcePages = sourcePages;
+    for (int p = 1; p <= win->ctrl->PageCount(); p++) job->order.Append(p);
+    job->gotoPage = job->at + sourcePages[0];
+    StartPageEditJob(job, win);
+}
+
+void PageEditReplace(MainWindow* win, Vec<int> targets, const char* path, Vec<int> sourcePages) {
+    if (!PageEditValidate(win, false)) return;
+    if (targets.IsEmpty() || targets.Size() != sourcePages.Size() || str::IsEmpty(path)) {
+        MessageBoxWarning(win->hwndFrame, _TRA("The page ranges are not valid."), _TRA("Pages"));
+        return;
+    }
+    auto* job = new PageEditJob;
+    job->action = PageEditActReplace;
+    job->path.Set(str::Dup(path));
+    job->pages = targets;
+    job->sourcePages = sourcePages;
+    job->gotoPage = targets[0];
+    StartPageEditJob(job, win);
+}
+
+void PageEditUndo(MainWindow* win) {
+    if (!PageEditCanUndo(win)) return;
+    auto* job = new PageEditJob;
+    job->action = PageEditActUndo;
+    job->gotoPage = win->ctrl->CurrentPageNo();
+    StartPageEditJob(job, win);
+}
+
+void PageEditRedo(MainWindow* win) {
+    if (!PageEditCanRedo(win)) return;
+    auto* job = new PageEditJob;
+    job->action = PageEditActRedo;
+    job->gotoPage = win->ctrl->CurrentPageNo();
+    StartPageEditJob(job, win);
+}
+
+// --- "Insert pages / Replace pages" dialog ---
+
+struct PagesFromFileDlg {
+    MainWindow* win = nullptr;
+    HWND hwnd = nullptr, hTarget = nullptr, hPath = nullptr, hSource = nullptr;
+    HWND hBrowse = nullptr, hOk = nullptr, hCancel = nullptr, hHint = nullptr;
+    HFONT font = nullptr;
+    int mode = 0; // 0 = insert after page, 1 = replace selected range
+    Vec<int> targets;
+    Vec<int> outTargets, outSourcePages;
+    AutoFreeStr outPath;
+    bool confirmed = false;
+};
+
+static constexpr const WCHAR* kPagesFromFileClass = L"SUMATRA_PAGES_FROM_FILE";
+
+static void PagesFromFileLayout(PagesFromFileDlg* dlg) {
+    if (!dlg->hwnd) return;
+    RECT rc{};
+    GetClientRect(dlg->hwnd, &rc);
+    int pad = DpiScale(dlg->hwnd, 14);
+    int rowH = DpiScale(dlg->hwnd, 26);
+    int gap = DpiScale(dlg->hwnd, 10);
+    int labelW = DpiScale(dlg->hwnd, 120);
+    int btnW = DpiScale(dlg->hwnd, 92);
+    int btnH = DpiScale(dlg->hwnd, 28);
+    int browseW = DpiScale(dlg->hwnd, 34);
+    int w = rc.right - 2 * pad;
+    int x = pad, y = pad;
+    int editX = pad + labelW + gap;
+    int editW = rc.right - pad - editX;
+    MoveWindow(GetDlgItem(dlg->hwnd, 1001), x, y + DpiScale(dlg->hwnd, 4), labelW, rowH, TRUE);
+    MoveWindow(dlg->hTarget, editX, y, editW, rowH, TRUE);
+    y += rowH + gap;
+    MoveWindow(GetDlgItem(dlg->hwnd, 1002), x, y + DpiScale(dlg->hwnd, 4), labelW, rowH, TRUE);
+    MoveWindow(dlg->hPath, editX, y, editW - browseW - gap, rowH, TRUE);
+    MoveWindow(dlg->hBrowse, editX + editW - browseW, y, browseW, rowH, TRUE);
+    y += rowH + gap;
+    MoveWindow(GetDlgItem(dlg->hwnd, 1003), x, y + DpiScale(dlg->hwnd, 4), labelW, rowH, TRUE);
+    MoveWindow(dlg->hSource, editX, y, editW, rowH, TRUE);
+    y += rowH + gap;
+    MoveWindow(dlg->hHint, x, y, w, rowH * 2, TRUE);
+    int by = rc.bottom - pad - btnH;
+    int bx = rc.right - pad - btnW;
+    MoveWindow(dlg->hCancel, bx, by, btnW, btnH, TRUE);
+    bx -= btnW + gap;
+    MoveWindow(dlg->hOk, bx, by, btnW, btnH, TRUE);
+}
+
+static void PagesFromFileBrowse(PagesFromFileDlg* dlg) {
+    WCHAR path[MAX_PATH]{};
+    OPENFILENAMEW ofn{sizeof(ofn)};
+    ofn.hwndOwner = dlg->hwnd;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = dimof(path);
+    ofn.lpstrFilter = L"PDF documents\0*.pdf\0All files\0*.*\0\0";
+    ofn.lpstrDefExt = L"pdf";
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (!AppGetOpenFileNameW(&ofn)) return;
+    SetWindowTextW(dlg->hPath, path);
+}
+
+static bool PagesFromFileReadInt(HWND hwnd, int* out) {
+    WCHAR buf[128]{};
+    GetWindowTextW(hwnd, buf, dimof(buf));
+    const char* s = ToUtf8Temp(buf);
+    if (str::IsEmptyOrWhiteSpace(s)) return false;
+    int v = -1;
+    if (!str::Parse(s, "%d%$", &v)) return false;
+    *out = v;
+    return true;
+}
+
+static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
+    EngineBase* engine = dlg->win->CurrentTab()->GetEngine();
+    int pageCount = engine->PageCount();
+    WCHAR pathBuf[MAX_PATH]{};
+    GetWindowTextW(dlg->hPath, pathBuf, dimof(pathBuf));
+    const char* path = ToUtf8Temp(pathBuf);
+    if (str::IsEmptyOrWhiteSpace(path)) {
+        MessageBoxWarning(dlg->hwnd, "请先选择来源 PDF 文件。", "页面");
+        return false;
+    }
+    int sourceCount = EngineMupdfGetFilePageCount(engine, path);
+    if (sourceCount < 1) {
+        MessageBoxWarning(dlg->hwnd, "无法读取来源 PDF（可能已加密或文件损坏）。", "页面");
+        return false;
+    }
+    WCHAR sourceBuf[256]{};
+    GetWindowTextW(dlg->hSource, sourceBuf, dimof(sourceBuf));
+    const char* sourceText = ToUtf8Temp(sourceBuf);
+    Vec<int> sourcePages;
+    if (str::IsEmptyOrWhiteSpace(sourceText)) {
+        for (int i = 1; i <= sourceCount; i++) sourcePages.Append(i);
+    } else if (!ParsePdfPageList(sourceText, sourceCount, sourcePages)) {
+        MessageBoxWarning(dlg->hwnd, "来源页码范围无效。", "页面");
+        return false;
+    }
+
+    Vec<int> targets;
+    if (dlg->mode == 0) {
+        int afterPage = 0;
+        if (!PagesFromFileReadInt(dlg->hTarget, &afterPage) || afterPage < 0 || afterPage > pageCount) {
+            MessageBoxWarning(dlg->hwnd, "插入位置无效。", "页面");
+            return false;
+        }
+        targets.Append(afterPage);
+    } else {
+        WCHAR targetBuf[256]{};
+        GetWindowTextW(dlg->hTarget, targetBuf, dimof(targetBuf));
+        const char* targetText = ToUtf8Temp(targetBuf);
+        if (!ParsePdfPageList(targetText, pageCount, targets)) {
+            MessageBoxWarning(dlg->hwnd, "目标页码范围无效。", "页面");
+            return false;
+        }
+        if (targets.Size() != sourcePages.Size()) {
+            MessageBoxWarning(dlg->hwnd, "第一版仅支持等页数替换：目标页数与来源页数必须相同。", "替换页面");
+            return false;
+        }
+    }
+    dlg->outTargets = targets;
+    dlg->outSourcePages = sourcePages;
+    dlg->outPath.Set(str::Dup(path));
+    dlg->confirmed = true;
+    DestroyWindow(dlg->hwnd);
+    return true;
+}
+
+static LRESULT CALLBACK PagesFromFileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* dlg = (PagesFromFileDlg*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+        case WM_COMMAND: {
+            if (!dlg) break;
+            UINT id = LOWORD(wp);
+            if ((HWND)lp == dlg->hBrowse) {
+                PagesFromFileBrowse(dlg);
+                return 0;
+            }
+            if ((HWND)lp == dlg->hOk) {
+                PagesFromFileOnOk(dlg);
+                return 0;
+            }
+            if ((HWND)lp == dlg->hCancel) {
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            (void)id;
+            break;
+        }
+        case WM_SIZE:
+            PagesFromFileLayout(dlg);
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_NCDESTROY:
+            if (dlg && dlg->font) DeleteObject(dlg->font);
+            return DefWindowProc(hwnd, msg, wp, lp);
+    }
+    return DefWindowProc(hwnd, msg, wp, lp);
+}
+
+static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets) {
+    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return;
+    static bool classRegistered = false;
+    if (!classRegistered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = PagesFromFileProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+        wc.lpszClassName = kPagesFromFileClass;
+        RegisterClassExW(&wc);
+        classRegistered = true;
+    }
+
+    int dpi = DpiGet(win->hwndFrame);
+    if (dpi < 72) dpi = 96;
+    int dlgW = DpiScale(win->hwndFrame, 620);
+    int dlgH = DpiScale(win->hwndFrame, 300);
+    auto* dlg = new PagesFromFileDlg;
+    dlg->win = win;
+    dlg->mode = mode;
+    dlg->targets = targets;
+    dlg->font = GetDefaultGuiFont();
+    HINSTANCE h = GetModuleHandleW(nullptr);
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, kPagesFromFileClass, mode == 0 ? L"插入页面" : L"替换页面",
+                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, dlgW, dlgH,
+                                win->hwndFrame, nullptr, h, dlg);
+    if (!hwnd) {
+        delete dlg;
+        return;
+    }
+    dlg->hwnd = hwnd;
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)dlg);
+
+    int pageCount = win->ctrl ? win->ctrl->PageCount() : 1;
+    TempStr targetText =
+        mode == 0 ? str::FormatTemp("%d", win->ctrl ? win->ctrl->CurrentPageNo() : 1) : FormatPdfPageListTemp(targets);
+    auto makeLabel = [&](int id, const WCHAR* text) {
+        HWND st = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10, hwnd,
+                                  (HMENU)(INT_PTR)id, h, nullptr);
+        SendMessageW(st, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+        return st;
+    };
+    makeLabel(1001, mode == 0 ? L"插入到第 N 页之后：" : L"目标页码范围：");
+    makeLabel(1002, L"来源 PDF 文件：");
+    makeLabel(1003, L"来源页码范围：");
+
+    dlg->hTarget = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, ToWStrTemp(targetText),
+                                   WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd, nullptr, h, nullptr);
+    dlg->hPath = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10, 10,
+                                 hwnd, nullptr, h, nullptr);
+    dlg->hSource = CreateWindowExW(WS_EX_CLIENTEDGE, WC_EDITW, L"1-", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 10,
+                                   10, hwnd, nullptr, h, nullptr);
+    dlg->hBrowse = CreateWindowExW(0, L"BUTTON", L"...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd,
+                                   nullptr, h, nullptr);
+    for (HWND e : {dlg->hTarget, dlg->hPath, dlg->hSource, dlg->hBrowse}) {
+        SendMessageW(e, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+    }
+    dlg->hHint = CreateWindowExW(0, L"STATIC",
+                                 L"保留目标页的书签、内部链接和批注；来源页必须与目标页尺寸、方向一致。"
+                                 L"替换为整页事务，可一次撤销。",
+                                 WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10, hwnd, nullptr, h, nullptr);
+    SendMessageW(dlg->hHint, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+    dlg->hOk = CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 0, 0, 10, 10, hwnd,
+                               nullptr, h, nullptr);
+    dlg->hCancel = CreateWindowExW(0, L"BUTTON", L"取消", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10, hwnd,
+                                   nullptr, h, nullptr);
+    SendMessageW(dlg->hOk, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+    SendMessageW(dlg->hCancel, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+
+    CenterDialog(hwnd, win->hwndFrame);
+    AppDialogUseStandardControls(hwnd);
+    AppDialogApplyChrome(hwnd);
+    PagesFromFileLayout(dlg);
+    ShowWindow(hwnd, SW_SHOW);
+    SetFocus(dlg->hTarget);
+
+    EnableWindow(win->hwndFrame, FALSE);
+    MSG msg;
+    while (IsWindow(hwnd) && GetMessageW(&msg, nullptr, 0, 0)) {
+        if (!IsDialogMessageW(hwnd, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    EnableWindow(win->hwndFrame, TRUE);
+    SetForegroundWindow(win->hwndFrame);
+
+    bool confirmed = dlg->confirmed;
+    Vec<int> outTargets = dlg->outTargets;
+    Vec<int> outSourcePages = dlg->outSourcePages;
+    AutoFreeStr outPath;
+    outPath.Set(dlg->outPath.Release());
+    delete dlg;
+
+    if (!confirmed) return;
+    if (mode == 0) {
+        PageEditInsert(win, outTargets[0], outPath.Get(), outSourcePages);
+    } else {
+        PageEditReplace(win, outTargets, outPath.Get(), outSourcePages);
+    }
+}
+
+void PageEditShowInsertDialog(MainWindow* win, int pageNo) {
+    Vec<int> targets;
+    targets.Append(pageNo > 0 ? pageNo : (win && win->ctrl ? win->ctrl->CurrentPageNo() : 1));
+    ShowPagesFromFileDialog(win, 0, targets);
+}
+
+void PageEditShowReplaceDialog(MainWindow* win, int pageNo) {
+    if (pageNo > 0) {
+        Vec<int> targets;
+        targets.Append(pageNo);
+        ShowPagesFromFileDialog(win, 1, targets);
+        return;
+    }
+    Vec<int> targets = PageEditSelectedOrCurrent(win, win && win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+    ShowPagesFromFileDialog(win, 1, targets);
+}

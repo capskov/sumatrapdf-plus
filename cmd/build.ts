@@ -1,5 +1,5 @@
 import { join, resolve, sep } from "node:path";
-import { detectVisualStudio2026, runLogged, copyDistributionFonts, copyOpenccData, copyOcrSidecar } from "./util";
+import { detectVisualStudio, runLogged, copyDistributionFonts, copyOpenccData, copyOcrSidecar } from "./util";
 import { clearDirPreserveSettings } from "./clean";
 
 let clean = false;
@@ -17,7 +17,9 @@ async function main() {
     }
   }
 
-  const { msbuildPath } = detectVisualStudio2026();
+  // The projects target the v143 toolset, so VS 2022 and VS 2026 both work.
+  // Prefer an installed VS 2022 (widely available) and fall back to VS 2026.
+  const { msbuildPath } = detectVisualStudio();
   const sln = String.raw`vs2022\SumatraPDF.sln`;
   // const t = `/t:SumatraPDF;test_util`;
   const outDirArg = process.argv.indexOf("--out-dir");

@@ -79,6 +79,10 @@ enum class TbIcon {
     LayoutFacing,
     EpubParagraphLayout,
     PageExtract,
+    PageInsert,
+    PageReplace,
+    Undo,
+    Redo,
     kMax
 };
 

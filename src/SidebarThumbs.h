@@ -38,3 +38,8 @@ void BindSidebarFindEdit(MainWindow* win, SidebarView view);
 void ApplySidebarFindEdit(MainWindow* win);
 
 bool SidebarThumbsHandleKey(MSG& msg);
+
+// Shared page-edit support: the selection feeds the toolbar/reader commands,
+// and the panel is reset once a structural edit has been applied.
+Vec<int> SidebarThumbsSelectedPages(MainWindow* win);
+void SidebarThumbsAfterPageEdit(MainWindow* win);

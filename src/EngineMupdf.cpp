@@ -3860,8 +3860,31 @@ EngineMupdf::~EngineMupdf() {
     for (auto* order : pageOrderUndo) {
         for (auto* obj : order->pages) pdf_drop_obj(ctx, obj);
         pdf_drop_obj(ctx, order->labels);
+        for (auto* snapshot : order->contents) {
+            pdf_drop_obj(ctx, snapshot->page);
+            for (auto& entry : snapshot->entries) {
+                pdf_drop_obj(ctx, entry.key);
+                pdf_drop_obj(ctx, entry.value);
+            }
+            delete snapshot;
+        }
         delete order;
     }
+    pageOrderUndo.Reset();
+    for (auto* order : pageOrderRedo) {
+        for (auto* obj : order->pages) pdf_drop_obj(ctx, obj);
+        pdf_drop_obj(ctx, order->labels);
+        for (auto* snapshot : order->contents) {
+            pdf_drop_obj(ctx, snapshot->page);
+            for (auto& entry : snapshot->entries) {
+                pdf_drop_obj(ctx, entry.key);
+                pdf_drop_obj(ctx, entry.value);
+            }
+            delete snapshot;
+        }
+        delete order;
+    }
+    pageOrderRedo.Reset();
     fz_drop_document(ctx, _doc);
     fz_purge_glyph_cache(ctx);
     fz_drop_context(ctx);
@@ -17807,6 +17830,188 @@ ByteSlice EngineMupdfCopyPages(EngineBase* engine, const Vec<int>& pages) {
     return result;
 }
 
+static void FreePageEdit(fz_context* ctx, PdfPageOrderUndo* op) {
+    if (!op) return;
+    for (auto* obj : op->pages) pdf_drop_obj(ctx, obj);
+    pdf_drop_obj(ctx, op->labels);
+    for (auto* snapshot : op->contents) {
+        pdf_drop_obj(ctx, snapshot->page);
+        for (auto& entry : snapshot->entries) {
+            pdf_drop_obj(ctx, entry.key);
+            pdf_drop_obj(ctx, entry.value);
+        }
+        delete snapshot;
+    }
+    delete op;
+}
+
+static void GetPageContentKeys(Vec<pdf_obj*>& keys) {
+    keys.Append(PDF_NAME(Contents));
+    keys.Append(PDF_NAME(Resources));
+    keys.Append(PDF_NAME(MediaBox));
+    keys.Append(PDF_NAME(CropBox));
+    keys.Append(PDF_NAME(BleedBox));
+    keys.Append(PDF_NAME(TrimBox));
+    keys.Append(PDF_NAME(ArtBox));
+    keys.Append(PDF_NAME(Rotate));
+    keys.Append(PDF_NAME(Group));
+    keys.Append(PDF_NAME(UserUnit));
+}
+
+// Snapshot the current values of the given page dictionary keys. Values are
+// kept as references: page replacement and rotation never mutate the old
+// objects in place, they replace dictionary slots, so retained references stay
+// valid for undo. Nothing is deep-copied (a 500-page document must not be
+// duplicated on every edit).
+static PdfPageOrderUndo* CapturePageContent(EngineMupdf* e, const Vec<int>& pages, const Vec<pdf_obj*>& keys) {
+    auto ctx = e->Ctx();
+    auto* op = new PdfPageOrderUndo;
+    fz_try(ctx) {
+        for (int pageNo : pages) {
+            if (pageNo < 1 || pageNo > e->pageCount) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Invalid page");
+            pdf_obj* page = pdf_lookup_page_obj(ctx, e->pdfdoc, pageNo - 1);
+            if (!page) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
+            auto* snapshot = new PdfPageContentSnapshot;
+            snapshot->page = pdf_keep_obj(ctx, page);
+            snapshot->pageIndex = pageNo - 1;
+            op->contents.Append(snapshot);
+            for (auto* key : keys) {
+                PdfPageContentEntry entry;
+                entry.key = pdf_keep_obj(ctx, key);
+                entry.value = pdf_keep_obj(ctx, pdf_dict_get(ctx, page, key));
+                snapshot->entries.Append(entry);
+            }
+        }
+    }
+    fz_catch(ctx) {
+        FreePageEdit(ctx, op);
+        fz_rethrow(ctx);
+    }
+    return op;
+}
+
+// Capture the current values for the same pages and keys as a previous content
+// edit. Used to build the inverse entry when undoing or redoing.
+static PdfPageOrderUndo* CapturePageContentInverse(EngineMupdf* e, PdfPageOrderUndo* op) {
+    auto ctx = e->Ctx();
+    auto* inverse = new PdfPageOrderUndo;
+    fz_try(ctx) {
+        for (auto* oldSnapshot : op->contents) {
+            auto* snapshot = new PdfPageContentSnapshot;
+            snapshot->page = pdf_keep_obj(ctx, oldSnapshot->page);
+            snapshot->pageIndex = oldSnapshot->pageIndex;
+            inverse->contents.Append(snapshot);
+            for (auto& oldEntry : oldSnapshot->entries) {
+                PdfPageContentEntry entry;
+                entry.key = pdf_keep_obj(ctx, oldEntry.key);
+                entry.value = pdf_keep_obj(ctx, pdf_dict_get(ctx, oldSnapshot->page, oldEntry.key));
+                snapshot->entries.Append(entry);
+            }
+        }
+    }
+    fz_catch(ctx) {
+        FreePageEdit(ctx, inverse);
+        fz_rethrow(ctx);
+    }
+    return inverse;
+}
+
+static void ApplyPageContent(EngineMupdf* e, PdfPageOrderUndo* op) {
+    auto ctx = e->Ctx();
+    for (auto* snapshot : op->contents) {
+        for (auto& entry : snapshot->entries) {
+            if (entry.value) {
+                pdf_dict_put(ctx, snapshot->page, entry.key, entry.value);
+            } else {
+                pdf_dict_del(ctx, snapshot->page, entry.key);
+            }
+        }
+    }
+}
+
+static void RefreshPageContentAfterEdit(EngineMupdf* e, const Vec<int>& pages) {
+    auto ctx = e->Ctx();
+    ScopedCritSec scope(&e->docLock);
+    for (int pageNo : pages) {
+        int idx = pageNo - 1;
+        if (idx >= 0 && idx < e->pages.Size()) {
+            auto* pi = e->pages[idx];
+            if (pi) {
+                // Annotation wrappers hold state tied to the old page content.
+                DeleteVecMembers(pi->annotations);
+                DropSingleFzPageCache(ctx, pi);
+                pi->mediabox = {};
+            }
+        }
+        e->ClearTextCacheForPage(pageNo);
+    }
+    InterlockedIncrement(&e->pageStructureVersion);
+    e->modifiedPdfToc = true;
+}
+
+static void ClearPageRedo(EngineMupdf* e) {
+    auto ctx = e->Ctx();
+    for (auto* op : e->pageOrderRedo) FreePageEdit(ctx, op);
+    e->pageOrderRedo.Reset();
+}
+
+static void PushPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
+    auto ctx = e->Ctx();
+    ClearPageRedo(e);
+    // Bound history for long editing sessions; page references and dictionary
+    // values are small, contents/resources are shared with the live document.
+    if (e->pageOrderUndo.Size() >= 32) {
+        FreePageEdit(ctx, e->pageOrderUndo[0]);
+        e->pageOrderUndo.RemoveAt(0);
+    }
+    e->pageOrderUndo.Append(op);
+}
+
+// Apply one history entry as a single transaction. The operation commit and
+// the UI cache rebuild are deliberately separated: after pdf_end_operation the
+// transaction no longer exists and must never be abandoned again.
+static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op) {
+    auto ctx = e->Ctx();
+    bool nesting = false;
+    bool committed = false;
+    fz_try(ctx) {
+        pdf_begin_operation(ctx, e->pdfdoc, op->contents.IsEmpty() ? "Edit PDF pages" : "Edit PDF page content");
+        nesting = true;
+        if (op->contents.IsEmpty()) {
+            RestorePageOrder(e, op->pages);
+            RestorePageLabels(e, op->labels);
+        } else {
+            ApplyPageContent(e, op);
+        }
+        pdf_end_operation(ctx, e->pdfdoc);
+        nesting = false;
+        committed = true;
+    }
+    fz_catch(ctx) {
+        if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+        fz_report_error(ctx);
+    }
+    if (!committed) return false;
+
+    Vec<int> pages;
+    if (!op->contents.IsEmpty()) {
+        for (auto* snapshot : op->contents) pages.Append(snapshot->pageIndex + 1);
+    }
+    fz_try(ctx) {
+        if (op->contents.IsEmpty()) {
+            ResetPageStructureCaches(e);
+        } else {
+            RefreshPageContentAfterEdit(e, pages);
+        }
+    }
+    fz_catch(ctx) {
+        // The document is already committed; a cache rebuild failure must not
+        // pretend the edit did not happen.
+        fz_report_error(ctx);
+    }
+    return true;
+}
+
 bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSlice paste, int insertAt) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc || order.IsEmpty() || !EngineMupdfCanEditPdfToc(engine)) return false;
@@ -17817,11 +18022,13 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
     fz_stream* stream = nullptr;
     pdf_document* source = nullptr;
     pdf_graft_map* map = nullptr;
-    bool ok = false;
+    bool nesting = false, committed = false, ok = false;
     fz_var(before);
     fz_var(stream);
     fz_var(source);
     fz_var(map);
+    fz_var(nesting);
+    fz_var(committed);
     fz_var(ok);
     fz_try(ctx) {
         before = CapturePageOrder(e);
@@ -17835,46 +18042,41 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
             if (pdf_needs_password(ctx, source)) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Encrypted clipboard PDF");
         }
         pdf_begin_operation(ctx, e->pdfdoc, "Edit PDF pages");
-        fz_try(ctx) {
-            RestorePageOrder(e, desired);
-            if (source) {
-                map = pdf_new_graft_map(ctx, e->pdfdoc);
-                int at = limitValue(insertAt, 0, desired.Size());
-                for (int i = 0; i < pdf_count_pages(ctx, source); i++) {
-                    PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
-                }
+        nesting = true;
+        RestorePageOrder(e, desired);
+        if (source) {
+            map = pdf_new_graft_map(ctx, e->pdfdoc);
+            int at = limitValue(insertAt, 0, desired.Size());
+            for (int i = 0; i < pdf_count_pages(ctx, source); i++) {
+                PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, source, i, at++);
             }
-            int inserted = source ? pdf_count_pages(ctx, source) : 0;
-            RemapPageLabels(e, order, inserted, limitValue(insertAt, 0, order.Size()));
-            pdf_end_operation(ctx, e->pdfdoc);
-            // Bound retained page references for long editing sessions.
-            if (e->pageOrderUndo.Size() >= 32) {
-                auto* oldest = e->pageOrderUndo[0];
-                for (auto* obj : oldest->pages) pdf_drop_obj(ctx, obj);
-                pdf_drop_obj(ctx, oldest->labels);
-                delete oldest;
-                e->pageOrderUndo.RemoveAt(0);
-            }
-            e->pageOrderUndo.Append(before);
-            before = nullptr;
-            ResetPageStructureCaches(e);
-            ok = true;
         }
-        fz_catch(ctx) {
-            pdf_abandon_operation(ctx, e->pdfdoc);
-            if (before) {
+        pdf_end_operation(ctx, e->pdfdoc);
+        nesting = false;
+        committed = true;
+    }
+    fz_always(ctx) {
+        if (!committed && before) {
+            // Roll back a partial edit. Do not hide a failure of the rollback
+            // itself: report it, then leave the document marked as changed.
+            fz_try(ctx) {
+                if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+                nesting = false;
                 RestorePageOrder(e, before->pages);
                 RestorePageLabels(e, before->labels);
             }
-            ResetPageStructureCaches(e);
-            fz_rethrow(ctx);
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
         }
-    }
-    fz_always(ctx) {
-        if (before) {
-            for (auto* obj : before->pages) pdf_drop_obj(ctx, obj);
-            pdf_drop_obj(ctx, before->labels);
-            delete before;
+        if (committed) {
+            fz_try(ctx) {
+                RemapPageLabels(e, order, source ? pdf_count_pages(ctx, source) : 0,
+                                limitValue(insertAt, 0, order.Size()));
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
         }
         pdf_drop_graft_map(ctx, map);
         pdf_drop_document(ctx, source);
@@ -17883,6 +18085,18 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
     fz_catch(ctx) {
         fz_report_error(ctx);
     }
+    if (committed) {
+        PushPageEdit(e, before);
+        before = nullptr;
+        ok = true;
+        fz_try(ctx) {
+            ResetPageStructureCaches(e);
+        }
+        fz_catch(ctx) {
+            fz_report_error(ctx);
+        }
+    }
+    if (before) FreePageEdit(ctx, before);
     return ok;
 }
 
@@ -17891,51 +18105,357 @@ bool EngineMupdfCanUndoPageOrder(EngineBase* engine) {
     return e && !e->pageOrderUndo.IsEmpty();
 }
 
-bool EngineMupdfUndoPageOrder(EngineBase* engine) {
+bool EngineMupdfCanRedoPageEdit(EngineBase* engine) {
     auto* e = AsEngineMupdf(engine);
-    if (!e || e->pageOrderUndo.IsEmpty()) return false;
+    return e && !e->pageOrderRedo.IsEmpty();
+}
+
+static bool UndoOrRedoPageEdit(EngineMupdf* e, bool undo) {
+    auto& from = undo ? e->pageOrderUndo : e->pageOrderRedo;
+    auto& to = undo ? e->pageOrderRedo : e->pageOrderUndo;
+    if (from.IsEmpty()) return false;
     ScopedCritSec lock(&e->docLock);
     auto ctx = e->Ctx();
-    auto* order = e->pageOrderUndo.Last();
-    PdfPageOrderUndo* current = nullptr;
+    auto* op = from.Last();
+    PdfPageOrderUndo* inverse = nullptr;
     bool ok = false;
+    fz_var(inverse);
     fz_var(ok);
-    fz_var(current);
     fz_try(ctx) {
-        current = CapturePageOrder(e);
-        pdf_begin_operation(ctx, e->pdfdoc, "Undo PDF page edit");
+        inverse = op->contents.IsEmpty() ? CapturePageOrder(e) : CapturePageContentInverse(e, op);
+        ok = ApplyPageEdit(e, op);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    if (!ok) {
+        FreePageEdit(ctx, inverse);
+        return false;
+    }
+    from.RemoveAt(from.Size() - 1);
+    // The inverse becomes the opposite stack entry; bound its size as well.
+    if (to.Size() >= 32) {
+        FreePageEdit(ctx, to[0]);
+        to.RemoveAt(0);
+    }
+    to.Append(inverse);
+    FreePageEdit(ctx, op);
+    return true;
+}
+
+bool EngineMupdfUndoPageOrder(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->pageOrderUndo.IsEmpty()) return false;
+    return UndoOrRedoPageEdit(e, true);
+}
+
+bool EngineMupdfRedoPageEdit(EngineBase* engine) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || e->pageOrderRedo.IsEmpty()) return false;
+    return UndoOrRedoPageEdit(e, false);
+}
+
+static bool GetPageDisplayMetrics(fz_context* ctx, pdf_document* doc, int pageIndex, float* w, float* h, int* rot) {
+    pdf_obj* page = pdf_lookup_page_obj(ctx, doc, pageIndex);
+    if (!page) return false;
+    fz_rect box{};
+    fz_matrix ctm{};
+    pdf_page_obj_transform(ctx, page, &box, &ctm);
+    box = fz_transform_rect(box, ctm);
+    *w = box.x1 - box.x0;
+    *h = box.y1 - box.y0;
+    *rot = PdfNormRotateCw(pdf_dict_get_inheritable_int(ctx, page, PDF_NAME(Rotate)));
+    return *w > 0 && *h > 0;
+}
+
+// Replace each target page's content in place, keeping the target page object
+// (and therefore bookmarks, named destinations and internal links that point at
+// it). Source objects are grafted into the target document; a source pdf_obj is
+// never assigned across documents.
+static void ReplaceOnePageContent(fz_context* ctx, pdf_document* dst, pdf_document* src, pdf_graft_map* map,
+                                  int dstIndex, int srcIndex, const Vec<pdf_obj*>& keys) {
+    pdf_obj* dstPage = pdf_lookup_page_obj(ctx, dst, dstIndex);
+    pdf_obj* srcPage = pdf_lookup_page_obj(ctx, src, srcIndex);
+    if (!dstPage || !srcPage) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
+    for (auto* key : keys) {
+        pdf_obj* value = pdf_dict_get_inheritable(ctx, srcPage, key);
+        if (value) {
+            pdf_obj* grafted = pdf_graft_mapped_object(ctx, map, value);
+            if (!grafted) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Failed to graft page content");
+            pdf_dict_put_drop(ctx, dstPage, key, grafted);
+        } else {
+            // Leave no stale local value that would shadow the source's inherited one.
+            pdf_dict_del(ctx, dstPage, key);
+        }
+    }
+}
+
+int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, ByteSlice sourceData,
+                            const Vec<int>& sourcePages) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || !EngineMupdfCanEditPdfToc(engine)) return kPageReplaceNotAvailable;
+    if (targetPages.IsEmpty() || targetPages.Size() != sourcePages.Size() || !sourceData.size()) {
+        return kPageReplaceBadArgs;
+    }
+    ScopedCritSec lock(&e->docLock);
+    auto ctx = e->Ctx();
+    Vec<pdf_obj*> keys;
+    GetPageContentKeys(keys);
+    fz_stream* stream = nullptr;
+    pdf_document* src = nullptr;
+    pdf_graft_map* map = nullptr;
+    PdfPageOrderUndo* before = nullptr;
+    Vec<int> changedPages;
+    int result = kPageReplaceFailed;
+    int reject = 0;
+    bool nesting = false, committed = false;
+    fz_var(stream);
+    fz_var(src);
+    fz_var(map);
+    fz_var(before);
+    fz_var(result);
+    fz_var(nesting);
+    fz_var(committed);
+    fz_try(ctx) {
+        stream = fz_open_memory(ctx, sourceData.data(), sourceData.size());
+        src = pdf_open_document_with_stream(ctx, stream);
+        if (pdf_needs_password(ctx, src)) {
+            reject = kPageReplaceSourceError;
+            fz_throw(ctx, FZ_ERROR_ARGUMENT, "Encrypted source PDF");
+        }
+        int srcCount = pdf_count_pages(ctx, src);
+        for (int i = 0; i < targetPages.Size(); i++) {
+            if (targetPages[i] < 1 || targetPages[i] > e->pageCount || sourcePages[i] < 1 ||
+                sourcePages[i] > srcCount) {
+                reject = kPageReplaceBadArgs;
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page out of range");
+            }
+        }
+        // First version accepts equal page counts with the same effective page
+        // size and rotation: keeping annotations and links at fixed positions is
+        // only safe in that case.
+        for (int i = 0; i < targetPages.Size(); i++) {
+            float tw = 0, th = 0, sw = 0, sh = 0;
+            int tr = 0, sr = 0;
+            if (!GetPageDisplayMetrics(ctx, e->pdfdoc, targetPages[i] - 1, &tw, &th, &tr) ||
+                !GetPageDisplayMetrics(ctx, src, sourcePages[i] - 1, &sw, &sh, &sr)) {
+                reject = kPageReplaceSourceError;
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "Unreadable page");
+            }
+            if (tr != sr || fabsf(tw - sw) > 2.f || fabsf(th - sh) > 2.f) {
+                reject = kPageReplaceSizeMismatch;
+                fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page size or rotation differs");
+            }
+        }
+        before = CapturePageContent(e, targetPages, keys);
+        pdf_begin_operation(ctx, e->pdfdoc, "Replace PDF pages");
+        nesting = true;
+        map = pdf_new_graft_map(ctx, e->pdfdoc);
+        for (int i = 0; i < targetPages.Size(); i++) {
+            int dstIndex = targetPages[i] - 1;
+            ReplaceOnePageContent(ctx, e->pdfdoc, src, map, dstIndex, sourcePages[i] - 1, keys);
+            changedPages.Append(dstIndex + 1);
+        }
+        pdf_end_operation(ctx, e->pdfdoc);
+        nesting = false;
+        committed = true;
+    }
+    fz_always(ctx) {
+        if (!committed) {
+            fz_try(ctx) {
+                if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+                nesting = false;
+                if (before) {
+                    ApplyPageContent(e, before);
+                    RefreshPageContentAfterEdit(e, targetPages);
+                }
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
+        }
+        pdf_drop_graft_map(ctx, map);
+        pdf_drop_document(ctx, src);
+        fz_drop_stream(ctx, stream);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        result = reject ? reject : kPageReplaceFailed;
+    }
+    if (committed) {
+        result = kPageReplaceOk;
+        PushPageEdit(e, before);
+        before = nullptr;
         fz_try(ctx) {
-            RestorePageOrder(e, order->pages);
-            RestorePageLabels(e, order->labels);
-            pdf_end_operation(ctx, e->pdfdoc);
-            ResetPageStructureCaches(e);
-            e->pageOrderUndo.RemoveAt(e->pageOrderUndo.Size() - 1);
-            ok = true;
+            RefreshPageContentAfterEdit(e, changedPages);
         }
         fz_catch(ctx) {
-            pdf_abandon_operation(ctx, e->pdfdoc);
-            RestorePageOrder(e, current->pages);
-            RestorePageLabels(e, current->labels);
-            ResetPageStructureCaches(e);
-            fz_rethrow(ctx);
+            fz_report_error(ctx);
+        }
+    }
+    FreePageEdit(ctx, before);
+    return result;
+}
+
+int EngineMupdfGetFilePageCount(EngineBase* engine, const char* path) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || str::IsEmpty(path)) return -1;
+    auto ctx = e->Ctx();
+    fz_stream* stream = nullptr;
+    pdf_document* doc = nullptr;
+    int count = -1;
+    fz_var(stream);
+    fz_var(doc);
+    fz_var(count);
+    fz_try(ctx) {
+        stream = fz_open_file(ctx, path);
+        doc = pdf_open_document_with_stream(ctx, stream);
+        if (!pdf_needs_password(ctx, doc)) {
+            count = pdf_count_pages(ctx, doc);
         }
     }
     fz_always(ctx) {
-        if (current) {
-            for (auto* obj : current->pages) pdf_drop_obj(ctx, obj);
-            pdf_drop_obj(ctx, current->labels);
-            delete current;
+        pdf_drop_document(ctx, doc);
+        fz_drop_stream(ctx, stream);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        count = -1;
+    }
+    return count;
+}
+
+bool EngineMupdfRotatePages(EngineBase* engine, const Vec<int>& pages, int deltaCw) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || pages.IsEmpty() || !EngineMupdfCanEditPdfToc(engine)) return false;
+    int delta = PdfNormRotateCw(deltaCw);
+    if (delta == 0) return false;
+    ScopedCritSec lock(&e->docLock);
+    auto ctx = e->Ctx();
+    Vec<pdf_obj*> keys;
+    keys.Append(PDF_NAME(Rotate));
+    PdfPageOrderUndo* before = nullptr;
+    bool nesting = false, committed = false;
+    fz_var(before);
+    fz_var(nesting);
+    fz_var(committed);
+    fz_try(ctx) {
+        before = CapturePageContent(e, pages, keys);
+        pdf_begin_operation(ctx, e->pdfdoc, "Rotate PDF pages");
+        nesting = true;
+        for (int pageNo : pages) {
+            pdf_obj* page = pdf_lookup_page_obj(ctx, e->pdfdoc, pageNo - 1);
+            if (!page) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Missing page");
+            int cur = PdfNormRotateCw(pdf_dict_get_inheritable_int(ctx, page, PDF_NAME(Rotate)));
+            pdf_dict_put_int(ctx, page, PDF_NAME(Rotate), PdfNormRotateCw(cur + delta));
+        }
+        pdf_end_operation(ctx, e->pdfdoc);
+        nesting = false;
+        committed = true;
+    }
+    fz_always(ctx) {
+        if (!committed) {
+            fz_try(ctx) {
+                if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+                nesting = false;
+                if (before) {
+                    ApplyPageContent(e, before);
+                    RefreshPageContentAfterEdit(e, pages);
+                }
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
         }
     }
     fz_catch(ctx) {
         fz_report_error(ctx);
     }
-    if (ok) {
-        for (auto* obj : order->pages) pdf_drop_obj(ctx, obj);
-        pdf_drop_obj(ctx, order->labels);
-        delete order;
+    if (!committed) {
+        FreePageEdit(ctx, before);
+        return false;
     }
-    return ok;
+    PushPageEdit(e, before);
+    fz_try(ctx) {
+        RefreshPageContentAfterEdit(e, pages);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return true;
+}
+
+bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
+    auto* e = AsEngineMupdf(engine);
+    if (!e || !e->pdfdoc || count < 1 || !EngineMupdfCanEditPdfToc(engine)) return false;
+    ScopedCritSec lock(&e->docLock);
+    auto ctx = e->Ctx();
+    PdfPageOrderUndo* before = nullptr;
+    pdf_obj* resources = nullptr;
+    fz_buffer* contents = nullptr;
+    pdf_obj* page = nullptr;
+    int pageCount = pdf_count_pages(ctx, e->pdfdoc);
+    at = limitValue(at, 0, pageCount);
+    bool nesting = false, committed = false;
+    fz_var(before);
+    fz_var(resources);
+    fz_var(contents);
+    fz_var(page);
+    fz_var(nesting);
+    fz_var(committed);
+    fz_try(ctx) {
+        before = CapturePageOrder(e);
+        pdf_begin_operation(ctx, e->pdfdoc, "Insert blank pages");
+        nesting = true;
+        for (int i = 0; i < count; i++) {
+            resources = pdf_new_dict(ctx, e->pdfdoc, 0);
+            contents = fz_new_buffer(ctx, 0);
+            page = pdf_add_page(ctx, e->pdfdoc, fz_make_rect(0, 0, 595, 842), 0, resources, contents);
+            pdf_insert_page(ctx, e->pdfdoc, at + i, page);
+            pdf_drop_obj(ctx, page);
+            page = nullptr;
+            pdf_drop_obj(ctx, resources);
+            resources = nullptr;
+            fz_drop_buffer(ctx, contents);
+            contents = nullptr;
+        }
+        pdf_end_operation(ctx, e->pdfdoc);
+        nesting = false;
+        committed = true;
+    }
+    fz_always(ctx) {
+        if (!committed) {
+            fz_try(ctx) {
+                if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
+                nesting = false;
+                if (before) {
+                    RestorePageOrder(e, before->pages);
+                    RestorePageLabels(e, before->labels);
+                }
+            }
+            fz_catch(ctx) {
+                fz_report_error(ctx);
+            }
+        }
+        pdf_drop_obj(ctx, page);
+        pdf_drop_obj(ctx, resources);
+        fz_drop_buffer(ctx, contents);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    if (!committed) {
+        FreePageEdit(ctx, before);
+        return false;
+    }
+    PushPageEdit(e, before);
+    fz_try(ctx) {
+        ResetPageStructureCaches(e);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+    }
+    return true;
 }
 
 ByteSlice EngineMupdfImportPageData(EngineBase* engine, ByteSlice data) {

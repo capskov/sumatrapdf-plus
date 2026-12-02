@@ -4,9 +4,25 @@
 #include "PdfCadDetect.h"
 #include "EpubMeta.h"
 
+struct PdfPageContentEntry {
+    pdf_obj* key = nullptr;
+    pdf_obj* value = nullptr; // null means the key was absent
+};
+
+struct PdfPageContentSnapshot {
+    pdf_obj* page = nullptr;
+    int pageIndex = 0; // 0-based
+    Vec<PdfPageContentEntry> entries;
+};
+
+// One undoable page edit. Order edits keep page references (cheap and exact);
+// content edits keep the previous values of the page dictionary keys they
+// replace, so undoing an in-place page replacement restores the old content
+// even though the page object identity never changed.
 struct PdfPageOrderUndo {
     Vec<pdf_obj*> pages;
     pdf_obj* labels = nullptr;
+    Vec<PdfPageContentSnapshot*> contents;
 };
 
 struct Annotation;
@@ -192,6 +208,7 @@ class EngineMupdf : public EngineBase {
     fz_document* _doc = nullptr;
     pdf_document* pdfdoc = nullptr;
     Vec<PdfPageOrderUndo*> pageOrderUndo;
+    Vec<PdfPageOrderUndo*> pageOrderRedo;
     volatile LONG pageStructureVersion = 0;
     Vec<FzPageInfo*> pages;
     fz_outline* outline = nullptr;

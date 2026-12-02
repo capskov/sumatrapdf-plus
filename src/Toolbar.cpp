@@ -75,6 +75,8 @@ struct ToolbarButtonInfo {
     TbIcon bmpIndex;
     int cmdId;
     const char* toolTip;
+    /* optional short label drawn next to the icon; toolTip stays the long text */
+    const char* label = nullptr;
 };
 
 // thos are not real commands but we have to refer to toolbar buttons
@@ -95,13 +97,19 @@ static void MoveToolbarChildIfChanged(HWND child, int x, int y, int dx, int dy, 
 }
 
 static ToolbarButtonInfo gToolbarButtons[] = {
-    {TbIcon::Open, CmdOpenFile, _TRN("Open")},
-    {TbIcon::Save, CmdSaveAnnotations, _TRN("Save changes to existing PDF")},
-    {TbIcon::Print, CmdPrint, _TRN("Print")},
+    {TbIcon::Open, CmdOpenFile, _TRN("Open"), "打开"},
+    {TbIcon::Save, CmdSaveAnnotations, _TRN("Save changes to existing PDF"), "保存"},
     {TbIcon::None, 0, nullptr},
-    {TbIcon::Trash, CmdPdfDeletePages, _TRN("Delete Pages From PDF")},
-    {TbIcon::PageExtract, CmdPdfExtractPages, _TRN("Extract Pages From PDF")},
-    {TbIcon::Rotate180, CmdPdfRotatePages, _TRN("Manually Adjust Pages...")},
+    {TbIcon::Undo, CmdUndoPageEdit, _TRN("Undo page edit"), "撤销"},
+    {TbIcon::Redo, CmdRedoPageEdit, _TRN("Redo page edit"), "重做"},
+    {TbIcon::None, 0, nullptr},
+    {TbIcon::Trash, CmdPdfDeletePages, _TRN("Delete Pages From PDF"), "删除"},
+    {TbIcon::PageExtract, CmdPdfExtractPages, _TRN("Extract Pages From PDF"), "提取"},
+    {TbIcon::PageInsert, CmdPdfInsertPages, _TRN("Insert Pages From PDF"), "插入"},
+    {TbIcon::PageReplace, CmdPdfReplacePages, _TRN("Replace Pages..."), "替换"},
+    {TbIcon::Rotate180, CmdPdfRotatePagesRight, _TRN("Rotate Page 90° Clockwise (Permanent)"), "旋转"},
+    {TbIcon::None, 0, nullptr},
+    {TbIcon::Print, CmdPrint, _TRN("Print")},
     {TbIcon::None, 0, nullptr},
     {TbIcon::None, PageInfoId, nullptr}, // text box for page number + show current page / no of pages
     {TbIcon::None, 0, nullptr},
@@ -198,6 +206,10 @@ static int ToolbarOverflowPriority(int idx) {
         cmd == CmdCapturePageRegion)
         return 0;
     if (cmd == CmdRotateLeft || cmd == CmdRotateRight) return 1;
+    if (cmd == CmdPdfInsertPages || cmd == CmdPdfReplacePages) return 12;
+    if (cmd == CmdUndoPageEdit || cmd == CmdRedoPageEdit || cmd == CmdPdfDeletePages || cmd == CmdPdfExtractPages ||
+        cmd == CmdPdfRotatePagesLeft || cmd == CmdPdfRotatePagesRight || cmd == CmdPdfInsertBlankPage)
+        return 15;
     if (cmd == CmdEbookFontSizeIncrease || cmd == CmdEbookFontSizeDecrease || cmd == CmdEpubParagraphLayout) return 2;
     if (idx >= kButtonsCount) return 4;
     if (cmd == CmdOpenFile || cmd == CmdPrint) return 5;
@@ -206,8 +218,8 @@ static int ToolbarOverflowPriority(int idx) {
         cmd == CmdZoomFitPageAndSinglePage || cmd == CmdToggleSingleFacing)
         return 7;
     if (cmd == CmdToggleBookmarks || cmd == CmdToggleThumbnails) return 8;
-    if (cmd == CmdGoToPrevPage || cmd == CmdGoToNextPage) return 9;
-    if (cmd == PageInfoId) return 10;
+    if (cmd == CmdGoToPrevPage || cmd == CmdGoToNextPage) return 14;
+    if (cmd == PageInfoId) return 14;
     return 3;
 }
 
@@ -257,7 +269,7 @@ int LayoutToolbarOverflow(MainWindow* win, int buttonsRightLimit, int compactRig
     int more = TotalButtonsCount();
     UpdateToolbarButtonStateByIdx(toolbar, more, true, TBSTATE_HIDDEN);
     NormalizeToolbarSeparators(toolbar);
-    for (int priority = 0; priority <= 10 && ToolbarVisibleRight(toolbar) > buttonsRightLimit; priority++) {
+    for (int priority = 0; priority <= 15 && ToolbarVisibleRight(toolbar) > buttonsRightLimit; priority++) {
         if (priority == 9) {
             buttonsRightLimit = compactRightLimit;
             if (ToolbarVisibleRight(toolbar) <= buttonsRightLimit) break;
@@ -656,6 +668,12 @@ static bool NeedsRotateUI(MainWindow* win) {
     return true;
 }
 
+static bool PageStructureEditEnabled(MainWindow* win) {
+    if (!win->IsDocLoaded() || !win->AsFixed()) return false;
+    EngineBase* engine = win->AsFixed()->GetEngine();
+    return EngineMupdfCanEditPdfToc(engine);
+}
+
 // some commands are only avialble in certain contexts
 // we remove toolbar buttons for un-availalbe commands
 static bool IsCmdAvailable(MainWindow* win, int cmdId) {
@@ -672,6 +690,13 @@ static bool IsCmdAvailable(MainWindow* win, int cmdId) {
             return NeedsRotateUI(win);
         case CmdToggleBookmarks:
         case CmdToggleThumbnails:
+        case CmdUndoPageEdit:
+        case CmdRedoPageEdit:
+        case CmdPdfInsertPages:
+        case CmdPdfReplacePages:
+        case CmdPdfRotatePagesLeft:
+        case CmdPdfRotatePagesRight:
+        case CmdPdfInsertBlankPage:
             return true;
         case CmdEbookFontSizeDecrease:
         case CmdEbookFontSizeIncrease:
@@ -741,6 +766,16 @@ static bool IsCmdEnabled(MainWindow* win, int cmdId) {
             return win->IsDocLoaded() && win->ctrl && win->ctrl->HasToc();
         case CmdToggleThumbnails:
             return SidebarViewAvailable(win, SidebarView::Thumbnails);
+        case CmdUndoPageEdit:
+            return PageStructureEditEnabled(win) && EngineMupdfCanUndoPageOrder(win->AsFixed()->GetEngine());
+        case CmdRedoPageEdit:
+            return PageStructureEditEnabled(win) && EngineMupdfCanRedoPageEdit(win->AsFixed()->GetEngine());
+        case CmdPdfInsertPages:
+        case CmdPdfReplacePages:
+        case CmdPdfRotatePagesLeft:
+        case CmdPdfRotatePagesRight:
+        case CmdPdfInsertBlankPage:
+            return PageStructureEditEnabled(win);
         case CmdToggleLightDarkTheme:
             return true;
         case CmdEbookFontSizeDecrease:
@@ -811,7 +846,8 @@ static bool IsCmdEnabled(MainWindow* win, int cmdId) {
     }
 }
 
-static TBBUTTON TbButtonFromButtonInfo(const ToolbarButtonInfo& bi, bool noTranslate = false, int sepDx = 8) {
+static TBBUTTON TbButtonFromButtonInfo(const ToolbarButtonInfo& bi, bool noTranslate = false, int sepDx = 8,
+                                       HWND hwndToolbar = nullptr) {
     TBBUTTON b{};
     b.idCommand = bi.cmdId;
     if (SkipBuiltInButton(bi)) {
@@ -839,13 +875,19 @@ static TBBUTTON TbButtonFromButtonInfo(const ToolbarButtonInfo& bi, bool noTrans
     if (bi.cmdId == CmdToggleAutoOcr || bi.cmdId == CmdSetPdfDocumentColorModeBlack) {
         b.fsStyle = BTNS_CHECK | BTNS_DROPDOWN;
     }
-    if (bi.bmpIndex == TbIcon::Text) {
-        // b.fsStyle = BTNS_DROPDOWN;
+    if (bi.bmpIndex == TbIcon::Text || bi.label) {
         b.fsStyle |= BTNS_SHOWTEXT;
         b.fsStyle |= BTNS_AUTOSIZE;
     }
-    auto s = noTranslate ? bi.toolTip : trans::GetTranslation(bi.toolTip);
-    b.iString = (INT_PTR)ToWStrTemp(s);
+    const char* text = bi.label ? bi.label : bi.toolTip;
+    auto s = noTranslate ? text : trans::GetTranslation(text);
+    if (hwndToolbar) {
+        // BTNS_SHOWTEXT resolves iString through the toolbar's string pool. Passing
+        // a raw pointer leaves the button with no text and no autosized width.
+        b.iString = (INT_PTR)SendMessageW(hwndToolbar, TB_ADDSTRINGW, 0, (LPARAM)ToWStrTemp(s));
+    } else {
+        b.iString = (INT_PTR)ToWStrTemp(s);
+    }
     return b;
 }
 
@@ -863,7 +905,7 @@ void UpdateToolbarButtonsToolTipsForWindow(MainWindow* win) {
         if (!bi.toolTip) {
             continue;
         }
-        if (bi.bmpIndex == TbIcon::Text) {
+        if (bi.bmpIndex == TbIcon::Text || bi.label) {
             continue;
         }
         const char* accelStr = AppendAccelKeyToMenuStringTemp(nullptr, bi.cmdId);
@@ -1372,6 +1414,21 @@ static void PostpaintToolbarButtonIcon(NMTBCUSTOMDRAW* draw) {
         return;
     }
 
+    // Labeled buttons keep the icon on the left and paint the short text beside it.
+    // The native toolbar text is skipped above, so draw it here with the theme font.
+    WCHAR label[64] = {};
+    bool hasLabel = false;
+    if (info.fsStyle & BTNS_SHOWTEXT) {
+        TBBUTTONINFOW ti{};
+        ti.cbSize = sizeof(ti);
+        ti.dwMask = TBIF_TEXT;
+        ti.pszText = label;
+        ti.cchText = 64;
+        if (SendMessageW(toolbar, TB_GETBUTTONINFOW, cmdId, (LPARAM)&ti) >= 0 && label[0]) {
+            hasLabel = true;
+        }
+    }
+
     HIMAGELIST himl = (HIMAGELIST)SendMessageW(toolbar, TB_GETIMAGELIST, 0, 0);
     int iconDx = 0, iconDy = 0;
     if (himl) {
@@ -1406,14 +1463,33 @@ static void PostpaintToolbarButtonIcon(NMTBCUSTOMDRAW* draw) {
     RECT slotRc = ToolbarButtonIconSlot(toolbar, draw->nmcd.rc, isDropdown);
     RECT centerRc = (fillCol != bgCol) ? ToolbarButtonWellRect(toolbar, slotRc) : slotRc;
 
-    int x = centerRc.left + (RectDx(centerRc) - iconDx) / 2;
+    int x;
+    if (hasLabel) {
+        int inset = DpiScale(toolbar, 6);
+        x = centerRc.left + inset;
+    } else {
+        x = centerRc.left + (RectDx(centerRc) - iconDx) / 2;
+    }
     int y = centerRc.top + (RectDy(centerRc) - iconDy) / 2;
-    // SVG parsing and rasterization belong in SetToolbarIconsImageList, not WM_PAINT.
     if (!enabled) {
         himl = (HIMAGELIST)SendMessageW(toolbar, TB_GETDISABLEDIMAGELIST, 0, 0);
     }
     if (himl) {
         ImageList_Draw(himl, info.iImage, draw->nmcd.hdc, x, y, ILD_TRANSPARENT);
+    }
+
+    if (hasLabel) {
+        RECT textRc = draw->nmcd.rc;
+        textRc.left = x + iconDx + DpiScale(toolbar, 4);
+        textRc.right -= DpiScale(toolbar, 6);
+        HFONT font = (HFONT)SendMessageW(toolbar, WM_GETFONT, 0, 0);
+        HFONT oldFont = font ? (HFONT)SelectObject(draw->nmcd.hdc, font) : nullptr;
+        SetBkMode(draw->nmcd.hdc, TRANSPARENT);
+        SetTextColor(draw->nmcd.hdc, enabled ? ThemeWindowTextColor() : ThemeWindowTextDisabledColor());
+        DrawTextW(draw->nmcd.hdc, label, -1, &textRc, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX);
+        if (oldFont) {
+            SelectObject(draw->nmcd.hdc, oldFont);
+        }
     }
 }
 
@@ -1613,6 +1689,26 @@ static LRESULT CALLBACK ToolbarNotifyWndProc(HWND hWnd, UINT uMsg, WPARAM wParam
         auto win = FindMainWindowByHwnd(hWnd);
         if (!win && hdr->hwndFrom) {
             win = FindMainWindowByHwnd(hdr->hwndFrom);
+        }
+        if (win && hdr->code == TBN_GETINFOTIPW && hdr->hwndFrom == win->hwndToolbar) {
+            // Buttons with a short label still explain themselves with the long
+            // tooltip; the label itself is what the toolbar paints.
+            auto* tip = (NMTBGETINFOTIPW*)hdr;
+            int idx = (int)tip->iItem;
+            if (idx >= 0 && idx < kButtonsCount && gToolbarButtons[idx].label) {
+                auto& bi = gToolbarButtons[idx];
+                const char* accelStr = AppendAccelKeyToMenuStringTemp(nullptr, bi.cmdId);
+                TempStr s = (TempStr)trans::GetTranslation(bi.toolTip);
+                if (accelStr) s = str::JoinTemp(s, str::FormatTemp(" (%s)", accelStr + 1));
+                WCHAR* ws = ToWStrTemp(s);
+                size_t n = str::Len(ws);
+                if (tip->cchTextMax > 0) {
+                    if (n >= (size_t)tip->cchTextMax) n = (size_t)tip->cchTextMax - 1;
+                    memcpy(tip->pszText, ws, n * sizeof(WCHAR));
+                    tip->pszText[n] = 0;
+                }
+                return 0;
+            }
         }
         if (win && hdr->code == NM_CUSTOMDRAW && hdr->hwndFrom == win->hwndToolbar) {
             NMTBCUSTOMDRAW* custDraw = (NMTBCUSTOMDRAW*)hdr;
@@ -2707,8 +2803,7 @@ void DrawSvgIcon(HDC hdc, const Rect& dest, TbIcon icon, COLORREF fgCol, COLORRE
     bool dark = ThemeUsesDarkChrome();
     HBITMAP hbmp = nullptr;
     for (auto& e : gSvgIconCache) {
-        if (e.bmp && e.icon == icon && e.dx == dx && e.dy == dy && e.fg == fgCol && e.bg == bgCol &&
-            e.dark == dark) {
+        if (e.bmp && e.icon == icon && e.dx == dx && e.dy == dy && e.fg == fgCol && e.bg == bgCol && e.dark == dark) {
             hbmp = e.bmp;
             break;
         }
@@ -2974,7 +3069,7 @@ void CreateToolbar(MainWindow* win) {
     int sepDx = DpiScale(hwndParent, 12);
     for (int i = 0; i < kButtonsCount; i++) {
         const ToolbarButtonInfo& bi = gToolbarButtons[i];
-        tbButtons[i] = TbButtonFromButtonInfo(bi, false, sepDx);
+        tbButtons[i] = TbButtonFromButtonInfo(bi, false, sepDx, hwndToolbar);
     }
     SendMessageW(hwndToolbar, TB_ADDBUTTONS, kButtonsCount, (LPARAM)tbButtons);
 
@@ -3015,7 +3110,7 @@ void CreateToolbar(MainWindow* win) {
     TBBUTTON* buttons = AllocArrayTemp<TBBUTTON>(gCustomButtonsCount);
     for (int i = 0; i < gCustomButtonsCount; i++) {
         ToolbarButtonInfo& tbi = gCustomButtons[i];
-        buttons[i] = TbButtonFromButtonInfo(tbi, true);
+        buttons[i] = TbButtonFromButtonInfo(tbi, true, 8, hwndToolbar);
     }
     SendMessageW(hwndToolbar, TB_ADDBUTTONS, gCustomButtonsCount, (LPARAM)buttons);
     ToolbarButtonInfo moreInfo{TbIcon::ChevronDown, ToolbarMoreId, _TRN("More tools")};

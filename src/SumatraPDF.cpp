@@ -43,6 +43,7 @@
 #include "Annotation.h"
 #include "PdfCreator.h"
 #include "PdfTools.h"
+#include "PageEdit.h"
 #include "GlobalPrefs.h"
 #include "ChmModel.h"
 #include "PalmDbReader.h"
@@ -6164,7 +6165,7 @@ static void ShowEpubParagraphLayoutMenu(MainWindow* win) {
     struct Section {
         const char* name;
         int* value;
-        int EBookUI::* defaultValue;
+        int EBookUI::*defaultValue;
         const char* choices[4];
     };
     const Section sections[] = {
@@ -13211,6 +13212,33 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdPdfRotatePages:
             ShowPdfRotatePagesDialog(win);
+            break;
+
+        case CmdUndoPageEdit:
+            PageEditUndo(win);
+            break;
+
+        case CmdRedoPageEdit:
+            PageEditRedo(win);
+            break;
+
+        case CmdPdfInsertPages:
+            PageEditShowInsertDialog(win, 0);
+            break;
+
+        case CmdPdfReplacePages:
+            PageEditShowReplaceDialog(win, 0);
+            break;
+
+        case CmdPdfRotatePagesLeft:
+        case CmdPdfRotatePagesRight: {
+            Vec<int> pages = PageEditSelectedOrCurrent(win, win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+            PageEditRotate(win, pages, cmdId == CmdPdfRotatePagesRight);
+            break;
+        }
+
+        case CmdPdfInsertBlankPage:
+            PageEditInsertBlank(win, win->ctrl ? win->ctrl->CurrentPageNo() : 0, 1);
             break;
 
         case CmdPdfEncrypt:

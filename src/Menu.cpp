@@ -53,6 +53,7 @@
 #include "Accelerators.h"
 #include "ImageSaveCropResize.h"
 #include "PdfTools.h"
+#include "PageEdit.h"
 #include "Menu.h"
 #include "ReadAloudHighlight.h"
 #include "MediaOverlayPlayer.h"
@@ -856,6 +857,34 @@ static MenuDef menuDefContext[] = {
         CmdPdfRotatePages,
     },
     {
+        _TRN("Replace Pages..."),
+        CmdPdfReplacePages,
+    },
+    {
+        _TRN("Insert Pages From PDF..."),
+        CmdPdfInsertPages,
+    },
+    {
+        _TRN("Insert Blank Page"),
+        CmdPdfInsertBlankPage,
+    },
+    {
+        _TRN("Rotate Page 90° Clockwise (Permanent)"),
+        CmdPdfRotatePagesRight,
+    },
+    {
+        _TRN("Rotate Page 90° Counterclockwise (Permanent)"),
+        CmdPdfRotatePagesLeft,
+    },
+    {
+        _TRN("Undo Page Edit"),
+        CmdUndoPageEdit,
+    },
+    {
+        _TRN("Redo Page Edit"),
+        CmdRedoPageEdit,
+    },
+    {
         _TRN("Delete Pages From PDF"),
         CmdPdfDeletePages,
     },
@@ -1642,6 +1671,13 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, UINT_PTR cmdId) {
         remove |= (cmdId == CmdPdfDecompress);
         remove |= (cmdId == CmdPdfDeletePages);
         remove |= (cmdId == CmdPdfExtractPages);
+        remove |= (cmdId == CmdPdfReplacePages);
+        remove |= (cmdId == CmdPdfInsertPages);
+        remove |= (cmdId == CmdPdfInsertBlankPage);
+        remove |= (cmdId == CmdPdfRotatePagesLeft);
+        remove |= (cmdId == CmdPdfRotatePagesRight);
+        remove |= (cmdId == CmdUndoPageEdit);
+        remove |= (cmdId == CmdRedoPageEdit);
         remove |= (cmdId == CmdPdfRotatePages);
         remove |= (cmdId == CmdPdShowInfo);
         remove |= (cmdId == CmdPdfBake);
@@ -2343,14 +2379,36 @@ void OnWindowContextMenu(MainWindow* win, int x, int y) {
 
     // Page range actions start at the page under the pointer, rather than a
     // different current page that may be visible in continuous mode.
-    if (cmdId == CmdPdfDeletePages || cmdId == CmdPdfExtractPages) {
+    if (cmdId == CmdPdfDeletePages || cmdId == CmdPdfExtractPages || cmdId == CmdPdfReplacePages ||
+        cmdId == CmdPdfInsertPages || cmdId == CmdPdfInsertBlankPage || cmdId == CmdPdfRotatePagesLeft ||
+        cmdId == CmdPdfRotatePagesRight) {
         if (win->CurrentTab() != tab || win->AsFixed() != dm) {
             return;
         }
-        if (cmdId == CmdPdfDeletePages) {
-            ShowPdfDeletePageDialog(win, pageNoUnderCursor);
-        } else {
-            ShowPdfExtractPagesDialog(win, pageNoUnderCursor);
+        int page = pageNoUnderCursor > 0 ? pageNoUnderCursor : (win->ctrl ? win->ctrl->CurrentPageNo() : 1);
+        switch (cmdId) {
+            case CmdPdfDeletePages:
+                ShowPdfDeletePageDialog(win, page);
+                break;
+            case CmdPdfExtractPages:
+                ShowPdfExtractPagesDialog(win, page);
+                break;
+            case CmdPdfReplacePages:
+                PageEditShowReplaceDialog(win, page);
+                break;
+            case CmdPdfInsertPages:
+                PageEditShowInsertDialog(win, page);
+                break;
+            case CmdPdfInsertBlankPage:
+                PageEditInsertBlank(win, page, 1);
+                break;
+            case CmdPdfRotatePagesLeft:
+            case CmdPdfRotatePagesRight: {
+                Vec<int> pages;
+                pages.Append(page);
+                PageEditRotate(win, pages, cmdId == CmdPdfRotatePagesRight);
+                break;
+            }
         }
         return;
     }
