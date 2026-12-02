@@ -991,9 +991,9 @@ void RenderCache::CancelRendering(DisplayModel* dm) {
     }
 }
 
-void RenderCache::WaitForRenderingComplete(DisplayModel* dm) {
+bool RenderCache::WaitForRenderingComplete(DisplayModel* dm) {
     if (!dm) {
-        return;
+        return true;
     }
     CancelRendering(dm);
 
@@ -1014,12 +1014,12 @@ void RenderCache::WaitForRenderingComplete(DisplayModel* dm) {
             }
         }
         if (!busy) {
-            return;
+            return true;
         }
         if (GetTickCount() - start > timeoutMs) {
             logf("WaitForRenderingComplete: timed out for dm 0x%p\n", dm);
             CancelRendering(dm);
-            return;
+            return false;
         }
         // Sleep() does not dispatch cross-thread SendMessage. A render in GDI
         // can be blocked on this thread, which then waits for that render.
