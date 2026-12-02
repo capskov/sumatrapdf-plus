@@ -11,6 +11,8 @@
 - 候选包：`SumatraPDF-Plus-Engineering-V1.0.2-x64.zip`（39,150,719 字节）
   - zip SHA256：`44ECEFCB691799AD6D643F527E1B6071220041991B5A96E5602CB920ED0E77DA`
   - exe SHA256：`14038AE43B209A31AFCEF82E3EDB657ABE2B0D9122E21C60BCD422EEF243776F`
+- GitHub 预发布：`v1.0.2-engineering`，Release id `466444671`，资产 id `822659990`
+  （digest `sha256:44ecefcb…` 与本地一致），<https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.2-engineering>
 - 测试样本：`testdata/cap-engineering/p0-target.pdf`（6页，原件 SHA
   `EAF1B61C6BEBBBB406182F081FD9E520A24FBD524DAF590D70D9D2677AB5D875`）、
   `p0-source.pdf`（5页）、`perf-500p.pdf`（500页A3合成，2,493,635字节，每页约27简单矢量+2段文字，
