@@ -30,6 +30,8 @@ $Tmp = Join-Path $env:TEMP ("spx103-normalsave-" + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 $Work = Join-Path $Tmp 'docs'; New-Item -ItemType Directory -Path $Work -Force | Out-Null
 $AppData = Join-Path $Tmp 'appdata'; New-Item -ItemType Directory -Path $AppData -Force | Out-Null
+# keep the automatic update check out of the test run (it steals focus)
+Set-Content -LiteralPath (Join-Path $AppData 'SumatraPDF-settings.txt') -Value 'CheckForUpdates = false' -Encoding utf8
 & python (Join-Path $Root 'tests\v103\gen_ab_pdfs.py') $Work | Out-Host
 $A = Join-Path $Work 'A.pdf'
 $sha0 = (Get-FileHash $A -Algorithm SHA256).Hash
@@ -39,7 +41,7 @@ $thePid = $p.Id
 $f = [IntPtr]::Zero
 for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 300; $f = [N1]::Frame([uint32]$thePid); if ($f -ne [IntPtr]::Zero) { break } }
 for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 300; if ([N1]::Title([uint32]$thePid) -match 'A\.pdf') { break } }
-Start-Sleep -Seconds 1
+Start-Sleep -Seconds 4
 
 [N1]::PostMessage($f, 0x111, [IntPtr]510, [IntPtr]0) | Out-Null
 Start-Sleep -Seconds 7
@@ -55,4 +57,5 @@ if ($pp) { $pp.CloseMainWindow() | Out-Null; Start-Sleep -Seconds 2 }
 $pp = Get-Process -Id $thePid -ErrorAction SilentlyContinue
 if ($pp) { Stop-Process -Id $thePid -Force }
 "tmp=$Tmp"
+
 

@@ -29,6 +29,8 @@ $summary = @()
 
 for ($i = 1; $i -le $Runs; $i++) {
     $ad = Join-Path $OutDir ("trace-" + $Tag + "-$i-appdata")
+    # keep the automatic update check out of the test run (it steals focus / shows a window)
+    Set-Content -LiteralPath (Join-Path $ad 'SumatraPDF-settings.txt') -Value 'CheckForUpdates = false' -Encoding utf8
     $log = Join-Path $OutDir ("trace-" + $Tag + "-$i.log")
     if (Test-Path $ad) { Remove-Item $ad -Recurse -Force }
     if (Test-Path $log) { Remove-Item $log -Force }

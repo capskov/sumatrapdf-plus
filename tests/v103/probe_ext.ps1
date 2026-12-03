@@ -26,6 +26,8 @@ $Tmp = Join-Path $env:TEMP ("spx103-p3-" + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 $Work = Join-Path $Tmp 'docs'; New-Item -ItemType Directory -Path $Work -Force | Out-Null
 $AppData = Join-Path $Tmp 'appdata'; New-Item -ItemType Directory -Path $AppData -Force | Out-Null
+# keep the automatic update check out of the test run (it steals focus)
+Set-Content -LiteralPath (Join-Path $AppData 'SumatraPDF-settings.txt') -Value 'CheckForUpdates = false' -Encoding utf8
 & python (Join-Path $Root 'tests\v103\gen_ab_pdfs.py') $Work | Out-Host
 $A = Join-Path $Work 'A.pdf'; $B = Join-Path $Work 'B.pdf'
 Copy-Item -LiteralPath $A -Destination (Join-Path $Work 'A.orig.pdf')

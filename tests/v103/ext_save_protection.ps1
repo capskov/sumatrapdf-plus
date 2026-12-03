@@ -167,6 +167,8 @@ $Tmp = Join-Path $env:TEMP ("spx103-extconflict-" + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Path $Tmp -Force | Out-Null
 $Work = Join-Path $Tmp 'docs'; New-Item -ItemType Directory -Path $Work -Force | Out-Null
 $AppData = Join-Path $Tmp 'appdata'; New-Item -ItemType Directory -Path $AppData -Force | Out-Null
+# keep the automatic update check out of the test run (it steals focus)
+Set-Content -LiteralPath (Join-Path $AppData 'SumatraPDF-settings.txt') -Value 'CheckForUpdates = false' -Encoding utf8
 $Transcript = Join-Path $Tmp 'transcript.txt'
 Start-Transcript -Path $Transcript -Force | Out-Null
 Write-Host "exe=$Exe`nworkdir=$Work`nappdata=$AppData"

@@ -61,7 +61,6 @@
 #include "SearchAndDDE.h"
 #include "FindBar.h"
 #include "FindWindow.h"
-#include "InlineTranslate.h"
 #include "Selection.h"
 #include "SumatraDialogs.h"
 #include "SumatraProperties.h"
@@ -706,7 +705,7 @@ bool PumpAppMessage(MSG& msg) {
         PostQuitMessage((int)msg.wParam);
         return false;
     }
-    if (TextViewWindowPreTranslate(msg) || ImageEditWindowPreTranslate(msg) || InlineTranslatePopupPreTranslate(msg)) {
+    if (TextViewWindowPreTranslate(msg) || ImageEditWindowPreTranslate(msg)) {
         return true;
     }
     // Share a narrow splitter hit strip across sidebar pages. Its hit test

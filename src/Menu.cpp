@@ -617,14 +617,6 @@ static MenuDef menuDefHelp[] = {
 //[ ACCESSKEY_GROUP Context Menu (Selection)
 static MenuDef menuDefSelection[] = {
     {
-        _TRN("&Translate"),
-        CmdTranslateSelection,
-    },
-    {
-        _TRN("Ask &AI"),
-        CmdAnalyzeSelectionWithDoubao,
-    },
-    {
         _TRN("Look Up &Selection"),
         CmdLookupSelection,
     },
@@ -822,10 +814,6 @@ static MenuDef menuDefContext[] = {
     {
         kMenuSeparator,
         0,
-    },
-    {
-        _TRN("Ask &AI"),
-        CmdAnalyzeSelectionWithDoubao,
     },
     {
         _TRN("&Copy Selection"),
@@ -1069,8 +1057,6 @@ static UINT_PTR disableIfDirectoryOrBrokenPDF[] = {
 UINT_PTR disableIfNoSelection[] = {
     CmdCopySelection,
     CmdCopySelectionAsSingleParagraph,
-    CmdTranslateSelection,
-    CmdAnalyzeSelectionWithDoubao,
     CmdLookupSelection,
     CmdCreateAnnotHighlight,
     CmdCreateAnnotSquiggly,
@@ -1097,10 +1083,6 @@ static UINT_PTR menusNoTranslate[] = {
 
 UINT_PTR removeIfNoInternetPerms[] = {
     CmdCheckUpdate,
-    CmdTranslateSelection,
-    CmdAnalyzeSelectionWithDoubao,
-    CmdOpenAskAi,
-    CmdCaptureRegionForAskAi,
     CmdHelpVisitWebsite,
     CmdHelpOpenManualOnWebsite,
     CmdHelpOpenKeyboardShortcuts,
@@ -1126,8 +1108,6 @@ UINT_PTR removeIfNoPrefsPerms[] = {
 };
 
 UINT_PTR removeIfNoCopyPerms[] = {
-    CmdTranslateSelection,
-    CmdAnalyzeSelectionWithDoubao,
     CmdLookupSelection,
     CmdSelectAll,
 
@@ -1593,9 +1573,6 @@ std::pair<bool, bool> GetCommandIdState(BuildMenuCtx* ctx, UINT_PTR cmdId) {
     if (cmdId == CmdOpenAskAi && !HasPermission(Perm::InternetAccess)) {
         centralizedRemove = true;
     }
-    if (!gGlobalPrefs->enableInlineTranslate && cmdId == CmdTranslateSelection) {
-        centralizedRemove = true;
-    }
     if (ctx && ctx->supportsEbookAnnotations) {
         if (cmdId == CmdDeleteAnnotation && ctx->ebookAnnotationUnderCursor) {
             centralizedDisable = false;
@@ -1994,7 +1971,6 @@ void MenuUpdateDisplayMode(MainWindow* win) {
 
     CheckMenuRadioItem(win->menu, CmdViewLayoutFirst, CmdViewLayoutLast, id, MF_BYCOMMAND);
     MenuSetChecked(win->menu, CmdToggleContinuousView, IsContinuous(displayMode));
-
 }
 
 static void MenuUpdateStateForWindow(MainWindow* win) {

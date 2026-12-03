@@ -38,7 +38,6 @@
 #include "Toolbar.h"
 #include "WindowTab.h"
 #include "WordLookup.h"
-#include "InlineTranslate.h"
 #include "CharConv.h"
 
 // Experimental: pause read-aloud when opening word lookup, resume on close.
@@ -436,7 +435,7 @@ static void SafeDeleteWordLookupWnd(WordLookupWnd* wnd) {
     WordLookupResumeReadAloudIfNeeded(wnd);
     delete wnd;
     // Keep the highlight while a translation or Ask AI popup still shows this passage.
-    if (clearSelection && !IsInlineTranslatePopupVisible()) {
+    if (clearSelection) {
         ClearSelectionIfCurrent(win, sel);
     }
 }

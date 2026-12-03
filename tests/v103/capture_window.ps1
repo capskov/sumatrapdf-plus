@@ -11,6 +11,8 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $OutDir = Join-Path $Root 'build-logs'
 $ad = Join-Path $OutDir ('shot-appdata-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $ad -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $ad 'SumatraPDF-settings.txt') -Value 'CheckForUpdates = false' -Encoding utf8
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Pdf = (Resolve-Path -LiteralPath $Pdf).Path
 

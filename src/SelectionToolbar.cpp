@@ -24,7 +24,6 @@
 #include "Theme.h"
 #include "FloatingPopupStyle.h"
 #include "WordLookup.h"
-#include "InlineTranslate.h"
 #include "SumatraPDF.h"
 #include "SelectionToolbar.h"
 #include "EbookAnnotations.h"
@@ -69,12 +68,6 @@ static void InitButtons(SelectionToolbar* tb, MainWindow* win) {
 
     bool lookupEnabled = CanLookupSelectionInTab(tb->tab ? tb->tab : win->CurrentTab());
     add(CmdLookupSelection, "Look Up", lookupEnabled, true);
-    if (gGlobalPrefs->enableInlineTranslate) {
-        add(CmdTranslateSelection, "Translate", true, false);
-    }
-    if (gGlobalPrefs->enableAskAI) {
-        add(CmdAnalyzeSelectionWithDoubao, "Ask AI", true, false);
-    }
     add(CmdReadAloudSelection, "Read Aloud", HasPermission(Perm::CopySelection), false);
 
     DisplayModel* dm = win->AsFixed();

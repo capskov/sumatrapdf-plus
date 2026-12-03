@@ -37,9 +37,6 @@ struct WindowTab {
     bool showTocPresentation = false;
     // SidebarView: 0 bookmarks, 1 thumbnails, 2 favorites, 3 AI
     int sidebarView = 0;
-    // Runtime Ask AI conversation for this tab. Owned by InlineTranslate.cpp.
-    // Not written to settings.
-    void* askAiState = nullptr;
     // an array of ids for ToC items that have been expanded/collapsed by user
     Vec<int> tocState;
     // canvas dimensions when the document was last visible

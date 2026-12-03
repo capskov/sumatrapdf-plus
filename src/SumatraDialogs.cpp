@@ -35,7 +35,6 @@
 #include "DarkModeSubclass.h"
 #include "AiTocApi.h"
 #include "InlineTranslateLang.h"
-#include "InlineTranslate.h"
 
 // Modeless Enter/Esc routing (defined in wingui/Wnd.cpp).
 HWND GetCurrentModelessDialog();
@@ -1985,7 +1984,9 @@ static void VolcTranslateTestFinished(VolcTranslateTestReq* req) {
 }
 
 static void VolcTranslateTestWorker(VolcTranslateTestReq* req) {
-    req->ok = InlineTranslateVolcTest(req->ak, req->sk, &req->result, &req->err);
+    // V1.0.3: the inline translate module was removed; keep the button honest.
+    req->ok = false;
+    req->err = str::Dup("Inline translation is no longer available in this build.");
     uitask::Post(MkFunc0<VolcTranslateTestReq>(VolcTranslateTestFinished, req), "VolcTranslateTest");
 }
 

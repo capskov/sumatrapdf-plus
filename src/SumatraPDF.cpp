@@ -97,7 +97,6 @@
 #include "FindWindow.h"
 #include "WordLookup.h"
 #include "AiTocApi.h"
-#include "InlineTranslate.h"
 #include "HandwrittenSignature.h"
 #include "OcrService.h"
 #include "AiToc.h"
@@ -3605,8 +3604,7 @@ void ShowMainWindow(MainWindow* win, int windowState, const Func0* beforeFirstPa
 
     // Initial show must resolve the actual DPI, but not rebuild chrome twice
     // after WM_DPICHANGED has already applied it. Preserve pending refreshes.
-    OnMainWindowDpiChanged(win, win->hwndFrame, nullptr, 0,
-                           win->frameDpi <= 0 || win->dpiChromeRefreshPending);
+    OnMainWindowDpiChanged(win, win->hwndFrame, nullptr, 0, win->frameDpi <= 0 || win->dpiChromeRefreshPending);
     StartupTraceMark("smw-dpi-refresh-done");
 
     if (gWindows.Size() == 1 && !NeedsWindowEmbeddingHacks() && (true || IsDebuggerPresent())) {
@@ -4244,8 +4242,6 @@ void UpdateAfterWarmColorPreview() {
     RefreshAllAppDialogsTheme();
     RefreshEditAnnotationsWindowsTheme();
     RefreshEbookAnnotationsWindowsTheme();
-    RefreshInlineTranslatePopupTheme();
-    FinishInlineTranslatePopupTheme();
 }
 
 void UpdateAfterThemeChange() {
@@ -4361,9 +4357,6 @@ void UpdateAfterThemeChange() {
         0);
     RefreshAllAppDialogsTheme();
     RefreshWordLookupTheme();
-    // Prepare the translation / Ask AI popup while the frame is still frozen,
-    // but do not paint it yet. Its controls update together with the frame below.
-    RefreshInlineTranslatePopupTheme();
     RefreshDisplayFilterPanelsTheme();
     RefreshEditAnnotationsWindowsTheme();
     RefreshEbookAnnotationsWindowsTheme();
@@ -4373,7 +4366,6 @@ void UpdateAfterThemeChange() {
         RedrawWindow(frozenFrame, nullptr, nullptr,
                      RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
     }
-    FinishInlineTranslatePopupTheme();
     logf("ThemeChange: total %.2f ms\n", TimeSinceInMs(themeStart));
 }
 
@@ -5750,7 +5742,6 @@ void LoadModelIntoTab(WindowTab* tab) {
         if (win->hwndFindEdit || win->findThread || win->findCountThread) {
             ResetFindUIForTabSwitch(win);
         }
-        ParkAskAiSidebar(prevTab);
         // Embedded PDF Sound/RichMedia/Screen audio is global; stop when leaving the tab.
         LookupAudioStop();
         if (prevTab) {
@@ -5869,7 +5860,6 @@ void LoadModelIntoTab(WindowTab* tab) {
     } else {
         SetSidebarVisibility(win, tab->showToc, gGlobalPrefs->showFavorites);
     }
-    BindAskAiSidebar(tab);
 
     if (dm) {
         if (tab->canvasRc != win->canvasRc) {
@@ -6718,7 +6708,6 @@ static void CloseDocumentInCurrentTab(MainWindow* win, bool keepUIEnabled, bool 
     RemoveNotificationsForGroup(win->hwndCanvas, kNotifZoom);
 
     CloseWordLookup();
-    CloseInlineTranslatePopup();
     HandwrittenSignatureCancelPlace(win);
 
     // TODO: this can cause a mouse capture to stick around when called from LoadModelIntoTab (cf. OnSelectionStop)
@@ -9724,8 +9713,6 @@ static void ShowOptionsDialog(HWND hwnd, int initialPage = 0) {
         return;
     }
 
-    RefreshAskAiSettings();
-
     if (!autoOcrScanPagesBefore && gGlobalPrefs->autoOcrScanPages) {
         if (MainWindow* ocrWin = FindMainWindowByHwnd(hwnd)) {
             WindowTab* ocrTab = ocrWin->CurrentTab();
@@ -11584,187 +11571,6 @@ enum class DoubaoPromptKind {
     Chinese,
 };
 
-static bool Utf8DecodeOne(const char*& s, char32_t* cpOut) {
-    if (!s || !*s || !cpOut) {
-        return false;
-    }
-    u8 c0 = (u8)s[0];
-    if (c0 < 0x80) {
-        *cpOut = c0;
-        s += 1;
-        return true;
-    }
-    if ((c0 & 0xE0) == 0xC0 && s[1]) {
-        *cpOut = ((c0 & 0x1F) << 6) | ((u8)s[1] & 0x3F);
-        s += 2;
-        return true;
-    }
-    if ((c0 & 0xF0) == 0xE0 && s[1] && s[2]) {
-        *cpOut = ((c0 & 0x0F) << 12) | (((u8)s[1] & 0x3F) << 6) | ((u8)s[2] & 0x3F);
-        s += 3;
-        return true;
-    }
-    if ((c0 & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
-        *cpOut = ((c0 & 0x07) << 18) | (((u8)s[1] & 0x3F) << 12) | (((u8)s[2] & 0x3F) << 6) | ((u8)s[3] & 0x3F);
-        s += 4;
-        return true;
-    }
-    *cpOut = c0;
-    s += 1;
-    return true;
-}
-
-static bool IsCjkIdeograph(char32_t cp) {
-    return (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0xF900 && cp <= 0xFAFF);
-}
-
-static bool IsLatinLetter(char32_t cp) {
-    return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
-}
-
-static bool SelectionContainsCjk(const char* s) {
-    const char* p = s;
-    while (p && *p) {
-        char32_t cp = 0;
-        if (!Utf8DecodeOne(p, &cp)) {
-            break;
-        }
-        if (IsCjkIdeograph(cp)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool SelectionIsSingleWord(const char* s) {
-    if (!s || !*s) {
-        return false;
-    }
-    const char* p = s;
-    int letterCount = 0;
-    while (*p) {
-        if (str::IsWs(*p)) {
-            return false;
-        }
-        char32_t cp = 0;
-        if (!Utf8DecodeOne(p, &cp)) {
-            break;
-        }
-        if (cp == '-' || cp == '\'' || cp == '.') {
-            continue;
-        }
-        if (IsLatinLetter(cp)) {
-            letterCount++;
-            continue;
-        }
-        return false;
-    }
-    return letterCount > 0 && letterCount <= 48;
-}
-
-static DoubaoPromptKind ClassifyDoubaoSelection(const char* s) {
-    char* trimmed = str::Dup(s);
-    str::TrimWSInPlace(trimmed, str::TrimOpt::Both);
-    defer {
-        str::Free(trimmed);
-    };
-    if (str::IsEmpty(trimmed)) {
-        return DoubaoPromptKind::Sentence;
-    }
-    if (SelectionContainsCjk(trimmed)) {
-        return DoubaoPromptKind::Chinese;
-    }
-    if (SelectionIsSingleWord(trimmed)) {
-        return DoubaoPromptKind::Word;
-    }
-    return DoubaoPromptKind::Sentence;
-}
-
-static TempStr BuildDoubaoPromptTemp(const char* selection, DoubaoPromptKind kind) {
-    char* trimmed = str::Dup(selection);
-    str::TrimWSInPlace(trimmed, str::TrimOpt::Both);
-    defer {
-        str::Free(trimmed);
-    };
-    switch (kind) {
-        case DoubaoPromptKind::Word:
-            return str::FormatTemp("%s\n%s",
-                                   _TRA("Please look up this word and give phonetic transcription, "
-                                        "pronunciation, definition, examples, and mnemonics:"),
-                                   trimmed);
-        case DoubaoPromptKind::Chinese:
-            return str::FormatTemp("%s\n%s", _TRA("Please explain what the following Chinese text means:"), trimmed);
-        case DoubaoPromptKind::Sentence:
-            return str::FormatTemp("%s\n%s",
-                                   _TRA("Please translate this sentence and analyze its syntax and difficult "
-                                        "vocabulary:"),
-                                   trimmed);
-    }
-    return str::FormatTemp("%s", trimmed);
-}
-
-static AiChatService ActiveAiChatService() {
-    if (!gGlobalPrefs) {
-        return AiChatService::Doubao;
-    }
-    const char* p = gGlobalPrefs->aiChatProvider;
-    if (str::EqI(p, "deepseek")) {
-        return AiChatService::DeepSeek;
-    }
-    if (str::EqI(p, "chatgpt")) {
-        return AiChatService::ChatGPT;
-    }
-    return AiChatService::Doubao;
-}
-
-static void AnalyzeSelectionWithDoubao(WindowTab* tab) {
-    if (!tab || !tab->win || !gGlobalPrefs->enableAskAI || !HasPermission(Perm::InternetAccess) ||
-        !HasPermission(Perm::CopySelection)) {
-        return;
-    }
-
-    bool isTextOnlySelectionOut;
-    TempStr selText = GetSelectedTextTemp(tab, "\n", isTextOnlySelectionOut);
-    if (!selText) {
-        return;
-    }
-
-    DisplayModel* dm = tab->AsFixed();
-    if (dm && !gDisableDocumentRestrictions && !dm->GetEngine()->AllowsCopyingText()) {
-        NotificationCreateArgs args;
-        args.hwndParent = tab->win->hwndCanvas;
-        args.msg = _TRA("Copying text was denied");
-        args.timeoutMs = 3000;
-        ShowNotification(args);
-        return;
-    }
-
-    DoubaoPromptKind kind = ClassifyDoubaoSelection(selText);
-    TempStr prompt = BuildDoubaoPromptTemp(selText, kind);
-    if (!prompt) {
-        return;
-    }
-
-    // Prefer in-app API panel when AiToc API is configured; otherwise open web chat.
-    AiTocApiConfig cfg;
-    cfg.baseUrl = gGlobalPrefs->aiTocApiBaseUrl;
-    cfg.key = gGlobalPrefs->aiTocApiKey;
-    cfg.model = gGlobalPrefs->aiTocApiModel;
-    if (AiTocApiIsConfigured(cfg)) {
-        AskAiSelectionInTab(tab->win, tab, selText, prompt);
-        return;
-    }
-
-    AiChatService service = ActiveAiChatService();
-    LaunchAiChatWithPromptAsync(service, prompt);
-
-    NotificationCreateArgs args;
-    args.hwndParent = tab->win->hwndCanvas;
-    args.msg = _TRA("Question sent to AI.");
-    args.timeoutMs = 5000;
-    ShowNotification(args);
-}
-
 // TODO: rather arbitrary divide of responsibility between this and CopySelectionToClipboard()
 static void CopySelectionInTabToClipboard(WindowTab* tab, bool singleParagraph) {
     // Don't break the shortcut for text boxes
@@ -12556,15 +12362,11 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
             ShowLogFileSmart();
             break;
 
-        case CmdCaptureRegionForAskAi:
         case CmdCapturePageRegion: {
-            bool askAi = cmdId == CmdCaptureRegionForAskAi;
-            if (win->AsFixed() && HasPermission(Perm::CopySelection) &&
-                (!askAi || (gGlobalPrefs->enableAskAI && HasPermission(Perm::InternetAccess)))) {
+            if (win->AsFixed() && HasPermission(Perm::CopySelection)) {
                 SetAnnotCreateTool(win, 0);
                 CancelDrag(win);
                 win->imageRegionPending = true;
-                win->imageRegionForAskAi = askAi;
                 HwndSetFocus(win->hwndFrame);
                 SetCursorCached(IDC_CROSS);
             }
@@ -13473,18 +13275,6 @@ static LRESULT FrameOnCommand(MainWindow* win, HWND hwnd, UINT msg, WPARAM wp, L
 
         case CmdSearchSelectionWithYoudaoDict:
             LaunchBrowserWithSelection(tab, "https://dict.youdao.com/result?word=${selection}&lang=en");
-            break;
-
-        case CmdAnalyzeSelectionWithDoubao:
-            AnalyzeSelectionWithDoubao(tab);
-            break;
-
-        case CmdOpenAskAi:
-            OpenEmptyAskAi(win);
-            break;
-
-        case CmdTranslateSelection:
-            TranslateSelectionInTab(win, tab);
             break;
 
         case CmdLookupSelection:
@@ -18367,7 +18157,6 @@ static void ApplyMainWindowDpiMovePreview(MainWindow* win, HWND hwnd) {
         win->tabsCtrl->LayoutTabs();
     }
     ApplySidebarDpiMovePreview(win);
-    LayoutAskAiSidebar(win);
     ReadAloudBarUpdate(win);
 
     CloseEditAnnotationsWindowsForDpiMove(win);
@@ -18426,7 +18215,6 @@ static void ApplyMainWindowDpiChromeRefresh(MainWindow* win, HWND hwnd) {
 
     // These children may keep exactly the same pixel bounds on the return
     // trip, so WM_SIZE is not a reliable trigger for refreshing their fonts.
-    LayoutAskAiSidebar(win);
     ReadAloudBarUpdate(win);
 
     if (win->tabsInTitlebar && !win->captionRect.IsEmpty()) {

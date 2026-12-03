@@ -34,7 +34,6 @@
 #include "SidebarThumbs.h"
 #include "PageEdit.h"
 #include "OverlayScrollbar.h"
-#include "InlineTranslate.h"
 #include "EngineAll.h"
 #include "EbookAnnotations.h"
 #include "EditAnnotations.h"
@@ -150,7 +149,9 @@ bool SidebarViewAvailable(MainWindow* win, SidebarView view) {
         case SidebarView::Favorites:
             return !gPluginMode && CanAccessDisk();
         case SidebarView::Ai:
-            return gGlobalPrefs && gGlobalPrefs->enableAskAI && HasPermission(Perm::InternetAccess);
+            // AI chat sidebar was removed in V1.0.3; keep the enum value so old
+            // per-document state still parses.
+            return false;
         case SidebarView::Annotations: {
             WindowTab* tab = win->CurrentTab();
             if (!tab) {
@@ -406,8 +407,8 @@ static void SidebarThumbDeliver(SidebarThumbJob* job) {
     }
     t->rendering = false;
     WindowTab* tab = t->win->CurrentTab();
-    if (IsWindowVisible(t->hwnd) && !t->win->pageEditInProgress && job->bmp &&
-        job->themeHash == t->themeHash && job->generation == t->generation && tab && tab->GetEngine() == job->engine) {
+    if (IsWindowVisible(t->hwnd) && !t->win->pageEditInProgress && job->bmp && job->themeHash == t->themeHash &&
+        job->generation == t->generation && tab && tab->GetEngine() == job->engine) {
         ApplyRenderThemePostColors(job->engine, job->bmp, job->pageNo, job->zoom, &job->box,
                                    job->hasProfile ? &job->profile : nullptr);
         StoreThumb(t, job->pageNo, job->bmp);
@@ -814,9 +815,12 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     job->dm->pauseRendering = job->paused;
     if (EngineMupdfPageEditRecoveryRequired(job->engine)) {
         job->dm->pauseRendering = true;
-        if (t) { ClearThumbSlots(t); t->generation++; }
-        MessageBoxWarning(job->win->hwndFrame,
-                          "页面编辑或缓存刷新异常。请另存为新文件并重新打开检查，不可覆盖原件。", _TRA("Pages"));
+        if (t) {
+            ClearThumbSlots(t);
+            t->generation++;
+        }
+        MessageBoxWarning(job->win->hwndFrame, "页面编辑或缓存刷新异常。请另存为新文件并重新打开检查，不可覆盖原件。",
+                          _TRA("Pages"));
         ToolbarUpdateStateForWindow(job->win, false);
         return;
     }
@@ -887,7 +891,8 @@ static void ThumbEditWorker(ThumbEditJob* job) {
 
 static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
     if (action < ThumbCopy || action > ThumbExtract || t->busy || !t->win || t->win->pageEditInProgress ||
-        !t->win->AsFixed()) return;
+        !t->win->AsFixed())
+        return;
     WindowTab* tab = t->win->CurrentTab();
     EngineBase* engine = tab->GetEngine();
     if (!EngineMupdfCanEditPdfToc(engine)) return;
@@ -923,8 +928,8 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         AppMessageBoxW(t->hwnd, ToWStrTemp(str::FormatTemp(_TRA("Delete %d selected page(s)?"), t->selected.Size())),
                        _TRW("Delete pages"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
         return;
-    if (action != ThumbCopy && action != ThumbCut && action != ThumbExtract &&
-        !PageEditConfirmSignature(t->win)) return;
+    if (action != ThumbCopy && action != ThumbCut && action != ThumbExtract && !PageEditConfirmSignature(t->win))
+        return;
     HWND sourceHwnd = t->hwnd;
     MainWindow* sourceWin = t->win;
     AbortFinding(sourceWin, true, true, true);
@@ -1578,10 +1583,6 @@ static void OnSidebarFavorites(MainWindow* win) {
     ShowSidebarPage(win, SidebarView::Favorites);
 }
 
-static void OnSidebarAi(MainWindow* win) {
-    ShowSidebarPage(win, SidebarView::Ai);
-}
-
 static void OnFavAddCurrent(MainWindow* win) {
     AddFavoriteForCurrentPage(win);
 }
@@ -1638,14 +1639,6 @@ void UpdateSidebarViewButtons(MainWindow* win) {
     btns[3].enabled = SidebarViewAvailable(win, SidebarView::Annotations);
     btns[3].onClick = MkFunc0(OnSidebarAnnotations, win);
     int nBtns = 4;
-    if (gGlobalPrefs && gGlobalPrefs->enableAskAI) {
-        btns[4].icon = TbIcon::SidebarAi;
-        btns[4].tooltip = _TRN("Ask AI");
-        btns[4].selected = shown && cur == SidebarView::Ai;
-        btns[4].enabled = SidebarViewAvailable(win, SidebarView::Ai);
-        btns[4].onClick = MkFunc0(OnSidebarAi, win);
-        nBtns = 5;
-    }
     win->tocLabelWithClose->SetViewButtons(btns, nBtns);
     win->tocLabelWithClose->SetHeaderActionsVisible(shown && cur == SidebarView::Bookmarks);
     if (shown && cur == SidebarView::Favorites) {
@@ -1682,7 +1675,6 @@ void ApplySidebarViewLayout(MainWindow* win) {
     bool ai = win->tocVisible && view == SidebarView::Ai;
     bool annots = win->tocVisible && view == SidebarView::Annotations;
     if (ai) {
-        EnsureAskAiSidebar(win);
     }
     // Show* lays the sidebar out again. The flag stops that from creating a second editor.
     static bool creatingAnnotSidebar = false;
@@ -1724,12 +1716,6 @@ void ApplySidebarViewLayout(MainWindow* win) {
     }
     UpdateSidebarViewButtons(win);
     RelayoutTocContainer(win);
-    if (ai) {
-        LayoutAskAiSidebar(win);
-    }
-    if (ai) {
-        LayoutAskAiSidebar(win);
-    }
     if (thumbs && win->hwndSidebarThumbs) {
         InvalidateRect(win->hwndSidebarThumbs, nullptr, TRUE);
         SidebarThumbsSyncCurrentPage(win);
