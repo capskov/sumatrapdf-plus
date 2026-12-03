@@ -13807,6 +13807,8 @@ bool EngineMupdf::SaveFileAs(const char* dstPath) {
     // Raw copying is not a recovery save: it can copy stale original bytes
     // rather than the in-memory page edits. Use EngineMupdfSaveUpdated instead.
     if (pageEditRecoveryRequired || InterlockedCompareExchange(&externalSaveConflict, 0, 0)) {
+        logf("SaveFileAs refused for '%s': %s\n", dstPath,
+             pageEditRecoveryRequired ? "page edit recovery required" : "external file conflict");
         return false;
     }
     ByteSlice d = GetFileData();
@@ -15504,6 +15506,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     const bool externalConflict = EngineMupdfHasExternalSaveConflict(engine);
     const bool protectedCopy = epdf->pageEditRecoveryRequired || externalConflict;
     if (externalConflict && (overwriteSelf || path::IsSameFileIdentity(path, currPath))) {
+        logf("Save refused for '%s': external file conflict (overwriteSelf=%d)\n", path, (int)overwriteSelf);
         if (showErrorFunc.IsValid()) {
             showErrorFunc.Call("原文件已被外部修改。请另存为不同的新文件，避免覆盖外部更改。");
         }
@@ -15513,6 +15516,7 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     // fails or another process creates an alias after this check, the final
     // rename below must not replace ANY existing target.
     if (protectedCopy && file::Exists(path)) {
+        logf("Save refused for '%s': protected copy target already exists\n", path);
         if (showErrorFunc.IsValid()) {
             showErrorFunc.Call("恢复副本必须使用尚不存在的新文件名，不能覆盖已有文件。");
         }
@@ -15533,7 +15537,8 @@ bool EngineMupdfSaveUpdated(EngineBase* engine, const char* path, const ShowErro
     // MuPDF journal which this engine does not enable, so an incremental write
     // can silently keep the old pages. Force a complete, correct rewrite.
     save_opts.do_incremental = (epdf->modifiedPages || EngineMupdfHasExternalSaveConflict(engine))
-                                   ? 0 : pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
+                                   ? 0
+                                   : pdf_can_be_saved_incrementally(ctx, epdf->pdfdoc);
     save_opts.do_compress = 1;
     save_opts.do_compress_images = 1;
     save_opts.do_compress_fonts = 1;
@@ -16966,8 +16971,11 @@ bool EngineMupdfSaveSearchablePdf(EngineBase* engine, const char* destPath, char
         return false;
     }
     if (epdf->pageEditRecoveryRequired || EngineMupdfHasExternalSaveConflict(engine)) {
+        logf("Searchable PDF write refused for '%s': %s\n", destPath,
+             epdf->pageEditRecoveryRequired ? "page edit recovery required" : "external file conflict");
         if (errOut)
-            *errOut = str::Dup("Save a separate recovery copy and reopen it before OCR (page recovery or external file conflict).");
+            *errOut = str::Dup(
+                "Save a separate recovery copy and reopen it before OCR (page recovery or external file conflict).");
         return false;
     }
     const char* srcPath = engine->FilePath();
