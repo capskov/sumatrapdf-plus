@@ -1936,6 +1936,9 @@ ContinueOpenWindow:
 
     showStartPage =
         !restoreSession && flags.fileNames.Size() == 0 && SettingsRememberOpenedFiles() && gGlobalPrefs->showStartPage;
+    // Files are about to be opened: the window's first tab will be the loading
+    // tab, so don't build (and immediately discard) a Home tab first.
+    gStartupOpeningFile = flags.fileNames.Size() > 0;
 
     // ShGetFileInfoW triggers ASAN deep in Windows code so probably not my fault
     if (showStartPage) {
@@ -2027,6 +2030,7 @@ ContinueOpenWindow:
     }
 
     gIsStartup = false;
+    gStartupOpeningFile = false;
     StartupTraceMark("startup-loads-done");
 
     if (flags.fileNames.Size() > 0 && !win) {

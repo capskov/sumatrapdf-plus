@@ -46,6 +46,7 @@
 #include "utils/SearchText.h"
 
 bool gIsStartup = false;
+bool gStartupOpeningFile = false;
 StrVec gDdeOpenOnStartup;
 
 // Chrome-style orange for non-active find matches on the visible page. The

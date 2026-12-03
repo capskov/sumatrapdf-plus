@@ -113,4 +113,7 @@ void FindTextOnThread(MainWindow* win, TextSearch::Direction direction, const ch
 // as soon as that hit exists. Does not wait for Enter or a results click.
 void FindBeginFromPage(MainWindow* win, int fromPage);
 extern bool gIsStartup;
+// True while the initial command line is about to open documents. Used to avoid
+// pre-creating the Home tab that would be deleted again right after.
+extern bool gStartupOpeningFile;
 extern StrVec gDdeOpenOnStartup;
