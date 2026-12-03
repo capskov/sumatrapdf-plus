@@ -1,4 +1,16 @@
-# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.2
+# Codex 开发交接｜SumatraPDF Plus 工程定制 V1.0.3（候选）
+
+> **当前权威交接（2026-12-03 V1.0.3 候选）**：HEAD `9d9cc1042`（已 push）。在 GPT 16 个提交后的
+> `3272761f5` 之上完成：阶段 A 外部保存冲突 e2e（20/20 PASS，拒绝日志进 EngineMupdf.cpp）、
+> 阶段 B 两处启动优化（跳过被丢弃的首页标签 + FRAMECHANGED 前置，trace 口径 −265 ms）、
+> C1 行内翻译/Ask AI 源码删除（−5331 行）。Debug/Release 均通过编译。
+> **先读 [NEXT-AGENT-V1.0.3.md](NEXT-AGENT-V1.0.3.md)、[TEST-REPORT-V1.0.3.md](TEST-REPORT-V1.0.3.md)、
+> [PERFORMANCE-V1.0.3.md](PERFORMANCE-V1.0.3.md)**。三条必须记住的教训：
+> 1) 不要同时删 Settings.h 字段 + SumatraDialogs 设置页 + rc 控件：本机实测会 Debug 启动 0xC0000409，
+>    源码模块删除本身没问题，设置面改动是诱因，根因未定位（无 cdb/windbg）。
+> 2) 测启动不要用缓存祖先窗口句柄的脚本：Plus 自定义标题栏会在启动期销毁重建 frame，读数会偏高 1 s 以上。
+> 3) 启动仍慢的主因是 fork 自己的 Win32 外壳（工具栏 328 ms + 工具栏状态 344 ms + UpdateUiForCurrentTab
+>    438 ms + ShowMainWindow 布局 359 ms），不是 MuPDF，也不是"模块没删干净"。
 
 > **最新接手任务（V1.0.3 候选）**：[NEXT-AGENT-V1.0.3.md](NEXT-AGENT-V1.0.3.md)。在千问 V1.0.2 的 7c3c35181 基础上，GPT 已提交外部文件冲突/恢复另存防覆盖、DPI 启动去重、漫画专用模式核心移除、复杂矢量样本生成器。当前 HEAD 未重新 Windows 编译或测试。先按新任务最小安全回归，再重点实施启动优化、物理模块裁剪和三版本性能比较；旧报告只作历史证据。
 

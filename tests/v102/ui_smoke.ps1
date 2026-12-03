@@ -1,4 +1,4 @@
-param([string]$action = "capture", [string]$arg = "", [int]$cmd = 0)
+param([string]$action = "capture", [string]$arg = "", [int]$cmd = 0, [int]$procId = 0)
 
 Add-Type @'
 using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;
@@ -29,8 +29,17 @@ public class UiSmoke {
 }
 '@
 
-$proc = Get-Process SumatraPDF-Plus -ErrorAction Stop
-$procId = $proc.Id
+# V1.0.3: never guess. Use the PID the caller owns; only fall back to a single live
+# instance, and refuse to act when several are running (we must not poke someone else's window).
+if ($procId -eq 0) {
+    $live = @(Get-Process -Name SumatraPDF-Plus -ErrorAction SilentlyContinue)
+    if ($live.Count -ne 1) {
+        Write-Output ("error: {0} SumatraPDF-Plus instances running, pass -procId <pid>" -f $live.Count)
+        Write-Output ("pids: " + (($live | ForEach-Object { $_.Id }) -join ', '))
+        exit 3
+    }
+    $procId = $live[0].Id
+}
 $frame = [UiSmoke]::Frame($procId)
 
 if ($action -eq "resize") {

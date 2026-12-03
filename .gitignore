@@ -64,4 +64,5 @@ build-logs/
 
 # local portable packages (release assets are uploaded separately)
 /dist/
-
+# generated stress corpus (regenerate with tests/gen_complex_pdf.py)
+testdata/cap-engineering/*.pdf
