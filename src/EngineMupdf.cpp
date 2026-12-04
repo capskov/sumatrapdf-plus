@@ -3535,7 +3535,7 @@ static void EnsureLabelsUnique(StrVec* labels) {
     }
 }
 
-static StrVec* BuildPageLabelVec(fz_context* ctx, pdf_obj* root, int pageCount) {
+static StrVec* BuildPageLabelVec(fz_context* ctx, pdf_obj* root, int pageCount, bool forEdit = false) {
     Vec<PageLabelInfo> data;
     BuildPageLabelRec(ctx, root, pageCount, data);
     data.Sort(CmpPageLabelInfo);
@@ -3552,7 +3552,7 @@ static StrVec* BuildPageLabelVec(fz_context* ctx, pdf_obj* root, int pageCount) 
     }
     // Per-page prefixes are usually noise. 000123.pdg is the exception:
     // the digits are the printed page of a 超星/读秀 scan.
-    if (IsPerPagePrefixOnlyLabels(data, pageCount) && !PageLabelInfosLookLikePdg(ctx, data)) {
+    if (!forEdit && IsPerPagePrefixOnlyLabels(data, pageCount) && !PageLabelInfosLookLikePdg(ctx, data)) {
         return nullptr;
     }
 
@@ -3582,6 +3582,7 @@ static StrVec* BuildPageLabelVec(fz_context* ctx, pdf_obj* root, int pageCount) 
         labels->SetAt(idx, "");
     }
 
+    if (forEdit) return labels;
     EnsureLabelsUnique(labels);
     if (PageLabelsContainInternalPdgNames(labels, pageCount)) {
         // Keep 000123.pdg so TOC import can map printed pages. The toolbar
@@ -17802,10 +17803,6 @@ static PdfPageOrderUndo* CapturePageOrder(EngineMupdf* e) {
     return order;
 }
 
-static void RestorePageOrder(EngineMupdf* e, const Vec<pdf_obj*>& order) {
-    PdfRestorePageOrder(e->Ctx(), e->pdfdoc, order.LendData(), order.Size());
-}
-
 static void RestorePageLabels(EngineMupdf* e, pdf_obj* labels) {
     auto ctx = e->Ctx();
     pdf_obj* root = pdf_dict_get(ctx, pdf_trailer(ctx, e->pdfdoc), PDF_NAME(Root));
@@ -17815,19 +17812,33 @@ static void RestorePageLabels(EngineMupdf* e, pdf_obj* labels) {
         pdf_dict_del(ctx, root, PDF_NAME(PageLabels));
 }
 
-static void RemapPageLabels(EngineMupdf* e, const Vec<int>& order, int inserted, int at) {
-    auto ctx = e->Ctx();
-    if (!e->pageLabels) {
-        pdf_obj* existing = pdf_dict_getp(ctx, pdf_trailer(ctx, e->pdfdoc), "Root/PageLabels");
-        if (existing) e->pageLabels = BuildPageLabelVec(ctx, existing, e->pageCount);
-    }
-    if (!e->pageLabels) return;
-    Vec<const char*> labels;
-    for (int i = 0; i < e->pageLabels->Size(); i++) labels.Append(e->pageLabels->At(i));
-    PdfWriteRemappedPageLabels(ctx, e->pdfdoc, labels.LendData(), order.LendData(), order.Size(), inserted, at);
+static void RestorePageOrder(EngineMupdf* e, const Vec<pdf_obj*>& order) {
+    // MuPDF adjusts the live number tree on every insert/delete. Detach it
+    // before replacing pages so the retained undo snapshot remains unchanged.
+    RestorePageLabels(e, nullptr);
+    PdfRestorePageOrder(e->Ctx(), e->pdfdoc, order.LendData(), order.Size());
 }
 
-static void ResetPageStructureCaches(EngineMupdf* e) {
+static void RemapPageLabels(EngineMupdf* e, const PdfPageOrderUndo* before, const Vec<int>& order, int inserted,
+                            int at) {
+    if (!before->labels) return;
+    auto ctx = e->Ctx();
+    StrVec* original = BuildPageLabelVec(ctx, before->labels, (int)before->pages.Size(), true);
+    if (!original) return;
+    Vec<const char*> labels;
+    for (int i = 0; i < original->Size(); i++) labels.Append(original->At(i));
+    fz_try(ctx) {
+        PdfWriteRemappedPageLabels(ctx, e->pdfdoc, labels.LendData(), order.LendData(), order.Size(), inserted, at);
+    }
+    fz_always(ctx) {
+        delete original;
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+}
+
+static void ResetPageStructureCaches(EngineMupdf* e, bool markTocDirty = true) {
     auto ctx = e->Ctx();
     InterlockedIncrement(&e->pageStructureVersion);
     for (auto* pi : e->pages) {
@@ -17853,7 +17864,7 @@ static void ResetPageStructureCaches(EngineMupdf* e) {
     pdf_obj* labels = pdf_dict_getp(ctx, pdf_trailer(ctx, e->pdfdoc), "Root/PageLabels");
     if (labels) e->pageLabels = BuildPageLabelVec(ctx, labels, e->pageCount);
     EngineMupdfReloadOutlineAfterWrite(e);
-    e->modifiedPdfToc = true;
+    if (markTocDirty) e->modifiedPdfToc = true;
 }
 
 ByteSlice EngineMupdfCopyPages(EngineBase* engine, const Vec<int>& pages) {
@@ -17937,9 +17948,10 @@ static void GetPageContentKeys(Vec<pdf_obj*>& keys) {
 // objects in place, they replace dictionary slots, so retained references stay
 // valid for undo. Nothing is deep-copied (a 500-page document must not be
 // duplicated on every edit).
-static PdfPageOrderUndo* CapturePageContent(EngineMupdf* e, const Vec<int>& pages, const Vec<pdf_obj*>& keys) {
+static PdfPageOrderUndo* CapturePageContent(EngineMupdf* e, const Vec<int>& pages, const Vec<pdf_obj*>& keys,
+                                            bool captureOrder = false) {
     auto ctx = e->Ctx();
-    auto* op = new PdfPageOrderUndo;
+    auto* op = captureOrder ? CapturePageOrder(e) : new PdfPageOrderUndo;
     fz_try(ctx) {
         for (int pageNo : pages) {
             if (pageNo < 1 || pageNo > e->pageCount) fz_throw(ctx, FZ_ERROR_ARGUMENT, "Invalid page");
@@ -17968,7 +17980,7 @@ static PdfPageOrderUndo* CapturePageContent(EngineMupdf* e, const Vec<int>& page
 // edit. Used to build the inverse entry when undoing or redoing.
 static PdfPageOrderUndo* CapturePageContentInverse(EngineMupdf* e, PdfPageOrderUndo* op) {
     auto ctx = e->Ctx();
-    auto* inverse = new PdfPageOrderUndo;
+    auto* inverse = op->pages.IsEmpty() ? new PdfPageOrderUndo : CapturePageOrder(e);
     fz_try(ctx) {
         for (auto* oldSnapshot : op->contents) {
             auto* snapshot = new PdfPageContentSnapshot;
@@ -18123,12 +18135,11 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
     fz_try(ctx) {
         pdf_begin_operation(ctx, e->pdfdoc, op->contents.IsEmpty() ? "Edit PDF pages" : "Edit PDF page content");
         nesting = true;
-        if (op->contents.IsEmpty()) {
+        if (!op->pages.IsEmpty()) {
             RestorePageOrder(e, op->pages);
             RestorePageLabels(e, op->labels);
-        } else {
-            ApplyPageContent(e, op);
         }
+        if (!op->contents.IsEmpty()) ApplyPageContent(e, op);
         if (PageEditFault("apply_before_commit")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before page edit commit");
         }
@@ -18145,12 +18156,14 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
         // the pre-edit snapshot even when abandon_operation is a no-op.
         fz_try(ctx) {
             if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
-            if (inverse->contents.IsEmpty()) {
+            if (!inverse->pages.IsEmpty()) {
                 RestorePageOrder(e, inverse->pages);
                 RestorePageLabels(e, inverse->labels);
-            } else {
-                ApplyPageContent(e, inverse, true);
             }
+            if (!inverse->contents.IsEmpty()) ApplyPageContent(e, inverse, true);
+            // Rebuilding the page tree can invalidate open MuPDF page objects
+            // even when we restored the original order.
+            if (!inverse->pages.IsEmpty()) ResetPageStructureCaches(e, false);
         }
         fz_catch(ctx) {
             rollbackFailed = true;
@@ -18171,7 +18184,7 @@ static bool ApplyPageEdit(EngineMupdf* e, PdfPageOrderUndo* op, PdfPageOrderUndo
         if (PageEditFault("apply_cache_refresh")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page cache refresh failure");
         }
-        if (op->contents.IsEmpty()) {
+        if (!op->pages.IsEmpty()) {
             ResetPageStructureCaches(e);
         } else {
             RefreshPageContentAfterEdit(e, pages);
@@ -18232,7 +18245,11 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         mutationStarted = true;
         bool identity = order.Size() == before->pages.Size();
         for (int i = 0; identity && i < order.Size(); i++) identity = order[i] == i + 1;
-        if (!identity) RestorePageOrder(e, desired);
+        if (!identity) {
+            RestorePageOrder(e, desired);
+        } else if (source) {
+            RestorePageLabels(e, nullptr);
+        }
         if (source) {
             map = pdf_new_graft_map(ctx, e->pdfdoc);
             int at = limitValue(insertAt, 0, desired.Size());
@@ -18253,7 +18270,8 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
                 }
             }
         }
-        RemapPageLabels(e, order, source ? (sourcePages ? sourcePages->Size() : pdf_count_pages(ctx, source)) : 0,
+        RemapPageLabels(e, before, order,
+                        source ? (sourcePages ? sourcePages->Size() : pdf_count_pages(ctx, source)) : 0,
                         limitValue(insertAt, 0, order.Size()));
         if (PageEditFault("edit_before_commit")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before page order commit");
@@ -18423,13 +18441,32 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
                             const Vec<int>& sourcePages) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc || !EngineMupdfCanEditPdfToc(engine)) return kPageReplaceNotAvailable;
-    if (targetPages.IsEmpty() || targetPages.Size() != sourcePages.Size() || !sourceData.size()) {
+    if (targetPages.IsEmpty() || sourcePages.IsEmpty() || !sourceData.size()) {
         return kPageReplaceBadArgs;
     }
     ScopedCritSec lock(&e->docLock);
     auto ctx = e->Ctx();
     Vec<pdf_obj*> keys;
     GetPageContentKeys(keys);
+    const int targetCount = targetPages.Size(), sourceCount = sourcePages.Size();
+    const int paired = std::min(targetCount, sourceCount);
+    const bool changesOrder = targetCount != sourceCount;
+    Vec<int> pairedTargets, survivorOrder;
+    for (int i = 0; i < targetCount; i++) {
+        int p = targetPages[i];
+        if (p < 1 || p > e->pageCount || (i > 0 && p <= targetPages[i - 1])) return kPageReplaceBadArgs;
+        if (i < paired) pairedTargets.Append(p);
+    }
+    if (changesOrder) {
+        int removed = paired;
+        for (int p = 1; p <= e->pageCount; p++) {
+            if (removed < targetCount && targetPages[removed] == p) {
+                removed++;
+            } else {
+                survivorOrder.Append(p);
+            }
+        }
+    }
     fz_stream* stream = nullptr;
     pdf_document* src = nullptr;
     pdf_graft_map* map = nullptr;
@@ -18437,7 +18474,8 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
     Vec<int> changedPages;
     int result = kPageReplaceFailed;
     int reject = 0;
-    bool nesting = false, committed = false;
+    bool nesting = false, committed = false, orderMutationStarted = false;
+    fz_var(orderMutationStarted);
     fz_var(reject);
     fz_var(stream);
     fz_var(src);
@@ -18454,17 +18492,15 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
             fz_throw(ctx, FZ_ERROR_ARGUMENT, "Encrypted source PDF");
         }
         int srcCount = pdf_count_pages(ctx, src);
-        for (int i = 0; i < targetPages.Size(); i++) {
-            if (targetPages[i] < 1 || targetPages[i] > e->pageCount || sourcePages[i] < 1 ||
-                sourcePages[i] > srcCount) {
+        for (int p : sourcePages) {
+            if (p < 1 || p > srcCount) {
                 reject = kPageReplaceBadArgs;
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page out of range");
             }
         }
-        // First version accepts equal page counts with the same effective page
-        // size and rotation: keeping annotations and links at fixed positions is
-        // only safe in that case.
-        for (int i = 0; i < targetPages.Size(); i++) {
+        // Only paired pages retain their existing identities and annotations.
+        // Newly inserted pages are full source pages and can have any geometry.
+        for (int i = 0; i < paired; i++) {
             float tw = 0, th = 0, sw = 0, sh = 0;
             int tr = 0, sr = 0;
             fz_matrix tm{}, sm{};
@@ -18483,17 +18519,35 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
                 fz_throw(ctx, FZ_ERROR_ARGUMENT, "Page size or rotation differs");
             }
         }
-        before = CapturePageContent(e, targetPages, keys);
+        // Capture the page tree/labels as well as the content for a single undo.
+        before = CapturePageContent(e, pairedTargets, keys, changesOrder);
         pdf_begin_operation(ctx, e->pdfdoc, "Replace PDF pages");
         nesting = true;
         map = pdf_new_graft_map(ctx, e->pdfdoc);
-        for (int i = 0; i < targetPages.Size(); i++) {
-            int dstIndex = targetPages[i] - 1;
+        for (int i = 0; i < paired; i++) {
+            int dstIndex = pairedTargets[i] - 1;
             ReplaceOnePageContent(ctx, e->pdfdoc, src, map, dstIndex, sourcePages[i] - 1, keys);
             changedPages.Append(dstIndex + 1);
             if (i == 0 && PageEditFault("replace_after_first_graft")) {
                 fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first replace graft");
             }
+        }
+        if (changesOrder) {
+            orderMutationStarted = true;
+            RestorePageLabels(e, nullptr);
+            for (int i = targetCount - 1; i >= paired; i--) {
+                int pageIndex = targetPages[i] - 1;
+                pdf_flatten_inheritable_page_items(ctx, before->pages[pageIndex]);
+                pdf_delete_page(ctx, e->pdfdoc, pageIndex);
+            }
+            const int at = std::min(targetPages.Last(), (int)survivorOrder.Size());
+            for (int i = paired; i < sourceCount; i++) {
+                PdfGraftPageWithAnnotations(ctx, e->pdfdoc, map, src, sourcePages[i] - 1, at + i - paired);
+                if (i == paired && PageEditFault("replace_after_first_insert")) {
+                    fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first replacement page insertion");
+                }
+            }
+            RemapPageLabels(e, before, survivorOrder, sourceCount - paired, at);
         }
         if (PageEditFault("replace_before_commit")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before replace commit");
@@ -18511,8 +18565,16 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
                 if (nesting) pdf_abandon_operation(ctx, e->pdfdoc);
                 nesting = false;
                 if (before) {
+                    if (orderMutationStarted) {
+                        RestorePageOrder(e, before->pages);
+                        RestorePageLabels(e, before->labels);
+                    }
                     ApplyPageContent(e, before, true);
-                    RefreshPageContentAfterEdit(e, targetPages, false);
+                    if (orderMutationStarted) {
+                        ResetPageStructureCaches(e, false);
+                    } else {
+                        RefreshPageContentAfterEdit(e, pairedTargets, false);
+                    }
                 }
             }
             fz_catch(ctx) {
@@ -18536,7 +18598,12 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
             if (PageEditFault("replace_cache_refresh")) {
                 fz_throw(ctx, FZ_ERROR_GENERIC, "Injected page content cache refresh failure");
             }
-            RefreshPageContentAfterEdit(e, changedPages);
+            if (changesOrder) {
+                e->modifiedPages = true;
+                ResetPageStructureCaches(e);
+            } else {
+                RefreshPageContentAfterEdit(e, changedPages);
+            }
         }
         fz_catch(ctx) {
             fz_report_error(ctx);
@@ -18674,6 +18741,7 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
         before = CapturePageOrder(e);
         pdf_begin_operation(ctx, e->pdfdoc, "Insert blank pages");
         nesting = true;
+        RestorePageLabels(e, nullptr);
         for (int i = 0; i < count; i++) {
             resources = pdf_new_dict(ctx, e->pdfdoc, 0);
             contents = fz_new_buffer(ctx, 0);
@@ -18689,7 +18757,7 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
                 fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first blank page insert");
             }
         }
-        RemapPageLabels(e, originalOrder, count, at);
+        RemapPageLabels(e, before, originalOrder, count, at);
         if (PageEditFault("blank_before_commit")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before blank page commit");
         }

@@ -162,10 +162,6 @@ bool SettingsUseTabs() {
     return gGlobalPrefs->useTabs && !NeedsWindowEmbeddingHacks();
 }
 
-bool SettingsRestoreSession() {
-    return gGlobalPrefs->restoreSession && !NeedsWindowEmbeddingHacks();
-}
-
 bool SettingsRememberOpenedFiles() {
     return gGlobalPrefs->rememberOpenedFiles && !NeedsWindowEmbeddingHacks();
 }

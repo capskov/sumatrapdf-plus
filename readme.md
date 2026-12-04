@@ -5,7 +5,9 @@ A Windows document reader based on SumatraPDF, with Chinese ebook improvements, 
 
 **非官方社区增强版 / Unofficial fork** · 与 [sumatrapdfreader.org](https://www.sumatrapdfreader.org/) 无隶属关系 / Not affiliated with the official project.
 
-**当前版本 / Current release: [3.7.44](https://github.com/dengxibo/sumatrapdf-plus/releases/tag/3.7.44)** · [下载 / Downloads](https://github.com/dengxibo/sumatrapdf-plus/releases/latest) · [更新记录 / Changelog](docs/md/Version-history.md) · [反馈 / Issues](https://github.com/dengxibo/sumatrapdf-plus/issues)
+**本仓库工程版 / This fork: [V1.0.4](https://github.com/capskov/sumatrapdf-plus/releases/tag/v1.0.4-engineering)** · [工程版变更与用法](docs/cap-engineering/V1.0.4-CHANGELOG.md) · `cap-engineering`
+
+**上游增强版 / Upstream release: [3.7.44](https://github.com/dengxibo/sumatrapdf-plus/releases/tag/3.7.44)** · [下载 / Downloads](https://github.com/dengxibo/sumatrapdf-plus/releases/latest) · [更新记录 / Changelog](docs/md/Version-history.md) · [反馈 / Issues](https://github.com/dengxibo/sumatrapdf-plus/issues)
 
 ![Sumatra PDF Plus](docs/github-social-preview.png)
 

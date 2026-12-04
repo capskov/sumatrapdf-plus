@@ -37,6 +37,7 @@
 #include "OcrService.h"
 #include "Commands.h"
 #include "AppDialogTheme.h"
+#include "Theme.h"
 #include "PageEdit.h"
 #include "EditAnnotations.h"
 
@@ -565,7 +566,7 @@ void PageEditInsert(MainWindow* win, int at, const char* path, Vec<int> sourcePa
 
 void PageEditReplace(MainWindow* win, Vec<int> targets, const char* path, Vec<int> sourcePages) {
     if (!PageEditValidate(win, false)) return;
-    if (targets.IsEmpty() || targets.Size() != sourcePages.Size() || str::IsEmpty(path)) {
+    if (targets.IsEmpty() || sourcePages.IsEmpty() || str::IsEmpty(path)) {
         MessageBoxWarning(win->hwndFrame, _TRA("The page ranges are not valid."), _TRA("Pages"));
         return;
     }
@@ -620,7 +621,9 @@ struct PagesFromFileDlg {
         if (engine) engine->Release();
     }
     HWND hwnd = nullptr, hTarget = nullptr, hPath = nullptr, hSource = nullptr;
-    HWND hBrowse = nullptr, hOk = nullptr, hCancel = nullptr, hHint = nullptr;
+    HWND hBrowse = nullptr, hOk = nullptr, hCancel = nullptr, hHint = nullptr, hPreview = nullptr;
+    int sourceCount = -1;
+    bool pageCountChanges = false;
     HFONT font = nullptr;
     int mode = 0; // 0 = insert after page, 1 = replace selected range
     Vec<int> targets;
@@ -656,6 +659,10 @@ static void PagesFromFileLayout(PagesFromFileDlg* dlg) {
     MoveWindow(GetDlgItem(dlg->hwnd, 1003), x, y + DpiScale(dlg->hwnd, 4), labelW, rowH, TRUE);
     MoveWindow(dlg->hSource, editX, y, editW, rowH, TRUE);
     y += rowH + gap;
+    if (dlg->hPreview) {
+        MoveWindow(dlg->hPreview, x, y, w, rowH * 2, TRUE);
+        y += rowH * 2 + gap;
+    }
     MoveWindow(dlg->hHint, x, y, w, rowH * 2, TRUE);
     int by = rc.bottom - pad - btnH;
     int bx = rc.right - pad - btnW;
@@ -688,6 +695,50 @@ static bool PagesFromFileReadInt(HWND hwnd, int* out) {
     return true;
 }
 
+static bool PagesFromFileReadRange(HWND edit, int count, Vec<int>& pages, bool blankMeansAll = false) {
+    if (count < 1) return false;
+    WCHAR buf[256]{};
+    GetWindowTextW(edit, buf, dimof(buf));
+    const char* value = ToUtf8Temp(buf);
+    if (blankMeansAll && str::IsEmptyOrWhiteSpace(value)) {
+        for (int p = 1; p <= count; p++) pages.Append(p);
+        return true;
+    }
+    return ParsePdfPageList(value, count, pages);
+}
+
+static void PagesFromFileUpdatePreview(PagesFromFileDlg* dlg, bool sourceChanged) {
+    if (!dlg->hPreview || !dlg->hOk) return;
+    WCHAR path[MAX_PATH]{};
+    GetWindowTextW(dlg->hPath, path, dimof(path));
+    const char* pathUtf8 = ToUtf8Temp(path);
+    if (sourceChanged) {
+        dlg->sourceCount = file::Exists(pathUtf8) ? EngineMupdfGetFilePageCount(dlg->engine, pathUtf8) : -1;
+    }
+    int total = dlg->engine->PageCount();
+    Vec<int> targets, sources;
+    bool valid = PagesFromFileReadRange(dlg->hTarget, total, targets) &&
+                 PagesFromFileReadRange(dlg->hSource, dlg->sourceCount, sources, true);
+    dlg->pageCountChanges = valid && targets.Size() != sources.Size();
+    EnableWindow(dlg->hOk, valid);
+    if (!valid) {
+        const WCHAR* hint = str::IsEmptyOrWhiteSpace(pathUtf8) ? L"请选择源 PDF，以预览替换后的页数。"
+                            : dlg->sourceCount < 1             ? L"源 PDF 无法读取或需要密码。"
+                                                               : L"请输入有效的目标页码和源页码范围。";
+        SetWindowTextW(dlg->hPreview, hint);
+        InvalidateRect(dlg->hPreview, nullptr, FALSE);
+        return;
+    }
+    const char* details = targets.Size() > sources.Size()
+                              ? "多出的目标页及其批注将删除，指向这些页的书签或链接可能失效。"
+                          : targets.Size() < sources.Size() ? "多出的源页将插在最后一个目标页之后。"
+                                                            : "";
+    const char* summary = str::FormatTemp("选中 %d 页，替换为 %d 页；文档总页数：%d → %d 页。\n%s", targets.Size(),
+                                          sources.Size(), total, total - targets.Size() + sources.Size(), details);
+    SetWindowTextW(dlg->hPreview, ToWStrTemp(summary));
+    InvalidateRect(dlg->hPreview, nullptr, FALSE);
+}
+
 static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
     if (!IsMainWindowValid(dlg->win) || dlg->win->CurrentTab() != dlg->tab ||
         dlg->tab->GetEngine() != dlg->engine ||
@@ -709,13 +760,14 @@ static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
         MessageBoxWarning(dlg->hwnd, "无法读取来源 PDF（可能已加密或文件损坏）。", "页面");
         return false;
     }
-    WCHAR sourceBuf[256]{};
-    GetWindowTextW(dlg->hSource, sourceBuf, dimof(sourceBuf));
-    const char* sourceText = ToUtf8Temp(sourceBuf);
+    if (dlg->mode == 1 && sourceCount != dlg->sourceCount) {
+        // The file changed since preview. Show the new counts before allowing it.
+        dlg->sourceCount = sourceCount;
+        PagesFromFileUpdatePreview(dlg, false);
+        return false;
+    }
     Vec<int> sourcePages;
-    if (str::IsEmptyOrWhiteSpace(sourceText)) {
-        for (int i = 1; i <= sourceCount; i++) sourcePages.Append(i);
-    } else if (!ParsePdfPageList(sourceText, sourceCount, sourcePages)) {
+    if (!PagesFromFileReadRange(dlg->hSource, sourceCount, sourcePages, true)) {
         MessageBoxWarning(dlg->hwnd, "来源页码范围无效。", "页面");
         return false;
     }
@@ -729,15 +781,8 @@ static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
         }
         targets.Append(afterPage);
     } else {
-        WCHAR targetBuf[256]{};
-        GetWindowTextW(dlg->hTarget, targetBuf, dimof(targetBuf));
-        const char* targetText = ToUtf8Temp(targetBuf);
-        if (!ParsePdfPageList(targetText, pageCount, targets)) {
+        if (!PagesFromFileReadRange(dlg->hTarget, pageCount, targets)) {
             MessageBoxWarning(dlg->hwnd, "目标页码范围无效。", "页面");
-            return false;
-        }
-        if (targets.Size() != sourcePages.Size()) {
-            MessageBoxWarning(dlg->hwnd, "第一版仅支持等页数替换：目标页数与来源页数必须相同。", "替换页面");
             return false;
         }
     }
@@ -754,8 +799,13 @@ static LRESULT CALLBACK PagesFromFileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     switch (msg) {
         case WM_COMMAND: {
             if (!dlg) break;
-            UINT id = LOWORD(wp);
-            if ((HWND)lp == dlg->hBrowse) {
+            HWND control = (HWND)lp;
+            if (control && HIWORD(wp) == EN_CHANGE &&
+                (control == dlg->hPath || control == dlg->hTarget || control == dlg->hSource)) {
+                PagesFromFileUpdatePreview(dlg, control == dlg->hPath);
+                return 0;
+            }
+            if (control == dlg->hBrowse && HIWORD(wp) == BN_CLICKED) {
                 PagesFromFileBrowse(dlg);
                 return 0;
             }
@@ -767,8 +817,25 @@ static LRESULT CALLBACK PagesFromFileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 DestroyWindow(hwnd);
                 return 0;
             }
-            (void)id;
             break;
+        }
+        case WM_DRAWITEM: {
+            auto* item = (DRAWITEMSTRUCT*)lp;
+            if (!dlg || item->hwndItem != dlg->hPreview) break;
+            HDC dc = item->hDC;
+            int saved = SaveDC(dc);
+            SetDCBrushColor(dc, AppDialogPanelBackgroundColor());
+            FillRect(dc, &item->rcItem, (HBRUSH)GetStockObject(DC_BRUSH));
+            SetBkMode(dc, TRANSPARENT);
+            COLORREF warning = ThemeUsesDarkChrome() ? RGB(255, 138, 128) : RGB(165, 20, 20);
+            SetTextColor(dc, dlg->pageCountChanges ? warning : ThemeWindowTextColor());
+            SelectObject(dc, GetWindowFont(dlg->hPreview));
+            WCHAR value[256]{};
+            GetWindowTextW(dlg->hPreview, value, dimof(value));
+            RECT box = item->rcItem;
+            DrawTextW(dc, value, -1, &box, DT_NOPREFIX | DT_WORDBREAK);
+            RestoreDC(dc, saved);
+            return TRUE;
         }
         case WM_SIZE:
             PagesFromFileLayout(dlg);
@@ -801,7 +868,7 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     }
 
     int dlgW = DpiScale(win->hwndFrame, 620);
-    int dlgH = DpiScale(win->hwndFrame, 300);
+    int dlgH = DpiScale(win->hwndFrame, mode == 0 ? 300 : 340);
     auto* dlg = new PagesFromFileDlg;
     dlg->win = win;
     dlg->tab = win->CurrentTab();
@@ -846,10 +913,18 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     for (HWND e : {dlg->hTarget, dlg->hPath, dlg->hSource, dlg->hBrowse}) {
         SendMessageW(e, WM_SETFONT, (WPARAM)dlg->font, TRUE);
     }
+    if (mode == 1) {
+        dlg->hPreview = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 10, 10, hwnd,
+                                        (HMENU)(INT_PTR)1004, h, nullptr);
+        SendMessageW(dlg->hPreview, WM_SETFONT, (WPARAM)dlg->font, TRUE);
+    }
     dlg->hHint = CreateWindowExW(0, L"STATIC",
                                  L"保留目标页的书签、内部链接和批注；来源页必须与目标页尺寸、方向一致。"
                                  L"替换为整页事务，可一次撤销。",
                                  WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10, hwnd, nullptr, h, nullptr);
+    SetWindowTextW(dlg->hHint, mode == 0 ? L"源页码可输入范围（如 1-3、5，逗号用半角）；留空表示全部。"
+                                         : L"按页码顺序替换；配对页须同尺寸、同方向，保留原页书签、链接和批注。"
+                                           L"整次替换可一键撤销。");
     SendMessageW(dlg->hHint, WM_SETFONT, (WPARAM)dlg->font, TRUE);
     dlg->hOk = CreateWindowExW(0, L"BUTTON", L"确定", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 0, 0, 10, 10, hwnd,
                                nullptr, h, nullptr);
@@ -862,6 +937,7 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     AppDialogUseStandardControls(hwnd);
     AppDialogApplyChrome(hwnd);
     PagesFromFileLayout(dlg);
+    PagesFromFileUpdatePreview(dlg, true);
     ShowWindow(hwnd, SW_SHOW);
     SetFocus(dlg->hTarget);
 

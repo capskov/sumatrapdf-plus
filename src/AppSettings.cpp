@@ -321,8 +321,6 @@ static void MigrateLightWarmIntensity(const char* settingsRaw) {
     gGlobalPrefs->lightWarmIntensityScale = 2;
     delete root;
 }
-// SumatraPDF.cpp
-extern void RememberDefaultWindowPosition(MainWindow* win);
 
 static WatchedFile* gWatchedSettingsFile = nullptr;
 
@@ -540,6 +538,9 @@ bool LoadSettings() {
         gGlobalPrefs = NewGlobalPrefs(settingsRaw.Get());
         ReportIf(!gGlobalPrefs);
         gprefs = gGlobalPrefs;
+        // Legacy settings should never reopen tabs from a closed process.
+        gprefs->restoreSession = false;
+        FreeSessionDataVec(gprefs->sessionData);
         prefsData.Free();
     }
     LoadCloudSpeechSettings(gprefs->readAloudOnlineSpeechConfig);
@@ -712,104 +713,6 @@ bool LoadSettings() {
     return true;
 }
 
-Vec<SessionData*>* gInitialSessionData = nullptr;
-
-static void RememberSessionState() {
-    if (!SettingsRememberOpenedFiles()) {
-        return;
-    }
-    // No open windows: keep the loaded session snapshot (startup SaveSettings,
-    // shutdown after teardown, etc. must not wipe SessionData).
-    if (gWindows.Size() == 0) {
-        return;
-    }
-
-    Vec<SessionData*>* sessionState = gGlobalPrefs->sessionData;
-    FreeSessionDataVec(sessionState);
-
-    for (auto* win : gWindows) {
-        SessionData* windowState = NewSessionData();
-        for (WindowTab* tab : win->Tabs()) {
-            if (!tab->filePath) {
-                // home page tab
-                continue;
-            }
-            const char* fp = tab->filePath;
-            // A loaded background controller can be relaid out without its
-            // canvas viewport and fall back to page 1. Prefer the exact state
-            // captured when the tab left the foreground.
-            if (tab->tabState) {
-                TabState* ts = CloneTabState(tab->tabState);
-                logf("SESSIONTRACE RememberSessionState snapshot file='%s' page=%d scroll=%.1f,%.1f zoom='%s'\n", fp,
-                     ts->pageNo, ts->scrollPos.x, ts->scrollPos.y, ts->zoom);
-                windowState->tabStates->Append(ts);
-                continue;
-            }
-            if (!tab->ctrl) {
-                // lazy shell: tabState survives after gInitialSessionData is freed at startup
-                // fallback: match startup snapshot or minimal state from tab shell
-                bool didFind = false;
-                if (gInitialSessionData) {
-                    int nWindows = gInitialSessionData->Size();
-                    for (int i = 0; i < nWindows && !didFind; i++) {
-                        SessionData* psd = gInitialSessionData->At(i);
-                        int nTabs = psd->tabStates->Size();
-                        for (int j = 0; j < nTabs; j++) {
-                            TabState* pts = psd->tabStates->At(j);
-                            if (str::Eq(pts->filePath, fp)) {
-                                TabState* ts = CloneTabState(pts);
-                                logf(
-                                    "SESSIONTRACE RememberSessionState initial file='%s' page=%d scroll=%.1f,%.1f "
-                                    "zoom='%s'\n",
-                                    fp, ts->pageNo, ts->scrollPos.x, ts->scrollPos.y, ts->zoom);
-                                windowState->tabStates->Append(ts);
-                                didFind = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (!didFind) {
-                    FileState* fs = NewFileState(fp);
-                    fs->showToc = tab->showToc;
-                    fs->sidebarVisibilityManual = tab->sidebarVisibilityManual;
-                    *fs->tocState = tab->tocState;
-                    TabState* ts = NewTabState(fs);
-                    logf("SESSIONTRACE RememberSessionState fallback file='%s' page=%d scroll=%.1f,%.1f zoom='%s'\n",
-                         fp, ts->pageNo, ts->scrollPos.x, ts->scrollPos.y, ts->zoom);
-                    windowState->tabStates->Append(ts);
-                    DeleteFileState(fs);
-                }
-                continue;
-            }
-            FileState* fs = NewFileState(fp);
-            tab->ctrl->GetDisplayState(fs);
-            fs->showToc = tab->showToc;
-            fs->sidebarVisibilityManual = tab->sidebarVisibilityManual;
-            *fs->tocState = tab->tocState;
-            TabState* ts = NewTabState(fs);
-            logf("SESSIONTRACE RememberSessionState controller file='%s' page=%d scroll=%.1f,%.1f zoom='%s'\n", fp,
-                 ts->pageNo, ts->scrollPos.x, ts->scrollPos.y, ts->zoom);
-            windowState->tabStates->Append(ts);
-            DeleteFileState(fs);
-        }
-        if (windowState->tabStates->Size() == 0) {
-            FreeSessionData(windowState);
-            continue;
-        }
-        windowState->tabIndex = win->GetTabIdx(win->CurrentTab()) + 1;
-        if (windowState->tabIndex < 0) {
-            windowState->tabIndex = 0;
-        }
-        // TODO: allow recording this state without changing gGlobalPrefs
-        RememberDefaultWindowPosition(win);
-        windowState->windowState = gGlobalPrefs->windowState;
-        windowState->windowPos = gGlobalPrefs->windowPos;
-        windowState->sidebarDx = gGlobalPrefs->sidebarDx;
-        sessionState->Append(windowState);
-    }
-}
-
 // called whenever global preferences change or a file is
 // added or removed from gFileHistory (in order to keep
 // the list of recently opened documents in sync)
@@ -817,8 +720,7 @@ bool SaveSettings() {
     if (gDontSaveSettings) {
         // if we are exiting the application by File->Exit,
         // OnMenuExit will have called SaveSettings() already
-        // and we skip the call here to avoid saving incomplete session info
-        // (because some windows might have been closed already)
+        // and we skip the redundant call here.
         return true;
     }
 
@@ -836,7 +738,6 @@ bool SaveSettings() {
             UpdateTabFileDisplayStateForTab(tab);
         }
     }
-    RememberSessionState();
 
     // remove entries which should (no longer) be remembered
     gFileHistory.Purge(!gGlobalPrefs->rememberStatePerDocument);

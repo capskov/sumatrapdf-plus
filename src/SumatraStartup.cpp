@@ -424,21 +424,6 @@ void SetTabState(WindowTab* tab, TabState* state) {
     }
 }
 
-static void RestoreTabOnStartup(MainWindow* win, TabState* state, bool lazyLoad = true) {
-    logf("SESSIONTRACE RestoreTabOnStartup file='%s' page=%d scroll=%.1f,%.1f zoom='%s' lazy=%d\n", state->filePath,
-         state->pageNo, state->scrollPos.x, state->scrollPos.y, state->zoom, lazyLoad);
-    LoadArgs args(state->filePath, win);
-    args.noSavePrefs = true;
-    args.showWin = false;
-    // Loading is asynchronous even when lazy loading is disabled. Carry the
-    // state with this specific load so background completion cannot apply it
-    // to whichever tab happens to be current at that time.
-    args.tabState = CloneTabState(state);
-    args.lazyLoad = lazyLoad;
-    // LoadArgs owns tabState and frees it if the load does not take the pointer.
-    LoadDocument(&args);
-}
-
 static bool SetupPluginMode(Flags& i) {
     if (!IsWindow(i.hwndPluginParent) || i.fileNames.Size() == 0) {
         return false;
@@ -1459,11 +1444,9 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE, _In_ LPST
     int nWithDde = 0;
     MainWindow* win = nullptr;
     bool showStartPage = false;
-    bool restoreSession = false;
     HANDLE hMutex = nullptr;
     HWND existingInstanceHwnd = nullptr;
     HWND existingHwnd = nullptr;
-    WindowTab* tabToSelect = nullptr;
     const char* logFilePath = nullptr;
     bool logFileBecauseDebug = false;
 
@@ -1919,22 +1902,7 @@ int APIENTRY WinMain(_In_ HINSTANCE /*hInstance*/, _In_opt_ HINSTANCE, _In_ LPST
     }
 
 ContinueOpenWindow:
-    // keep this data alive until the end of program and ensure it's not
-    // over-written by re-loading settings file while we're using it
-    // and also to keep TabState forever for lazy loading of tabs
-    gInitialSessionData = gGlobalPrefs->sessionData;
-    gGlobalPrefs->sessionData = new Vec<SessionData*>();
-
-    restoreSession = SettingsRestoreSession() && (gInitialSessionData->Size() > 0) && !NeedsWindowEmbeddingHacks();
-    if (!SettingsUseTabs() && (existingInstanceHwnd != nullptr)) {
-        // do not restore a session if tabs are disabled and SumatraPDF is already running
-        // TODO: maybe disable restoring if tabs are disabled?
-        restoreSession = false;
-        logf("not restoring a session because the same exe is already running and tabs are disabled\n");
-    }
-
-    showStartPage =
-        !restoreSession && flags.fileNames.Size() == 0 && SettingsRememberOpenedFiles() && gGlobalPrefs->showStartPage;
+    showStartPage = flags.fileNames.Size() == 0 && SettingsRememberOpenedFiles() && gGlobalPrefs->showStartPage;
     // Files are about to be opened: the window's first tab will be the loading
     // tab, so don't build (and immediately discard) a Home tab first.
     gStartupOpeningFile = flags.fileNames.Size() > 0;
@@ -1954,50 +1922,7 @@ ContinueOpenWindow:
     }
     StartupTraceMark("libmupdf-load-end");
 
-    if (restoreSession) {
-        for (SessionData* data : *gInitialSessionData) {
-            // create window hidden to avoid flashing the about page
-            win = CreateAndShowMainWindow(data, false);
-            int selectedTabIdx = data->tabIndex - 1;
-            int sessionTabIdx = 0;
-            for (TabState* state : *data->tabStates) {
-                int originalTabIdx = sessionTabIdx++;
-                if (str::IsEmpty(state->filePath) || !DocumentPathExists(state->filePath)) {
-                    logf("WinMain: skipping session tab because document is missing: '%s'\n", state->filePath);
-                    if (originalTabIdx < data->tabIndex - 1) {
-                        selectedTabIdx--;
-                    }
-                    continue;
-                }
-                // always create tab shells first; load only the selected tab below
-                RestoreTabOnStartup(win, state, gGlobalPrefs->lazyLoading);
-            }
-            int restoredTabCount = win->Tabs().Size();
-            if (selectedTabIdx >= restoredTabCount) {
-                selectedTabIdx = restoredTabCount - 1;
-            }
-            // selects the session tab and loads it if still a shell (TabsSelect also
-            // handles the case where the last restored tab is already selected)
-            TabsSelect(win, selectedTabIdx);
-            ShowMainWindow(win, data->windowState);
-        }
-    }
-
     for (const char* path : flags.fileNames) {
-        if (restoreSession) {
-            auto tab = FindTabByFile(path);
-            if (tab) {
-                tabToSelect = tab;
-                if (flags.forwardSearchOrigin && flags.forwardSearchLine && win->AsFixed() && win->AsFixed()->pdfSync) {
-                    int page;
-                    Vec<Rect> rects;
-                    char* srcPath = path::NormalizeTemp(flags.forwardSearchOrigin);
-                    int ret = win->AsFixed()->pdfSync->SourceToDoc(srcPath, flags.forwardSearchLine, 0, &page, rects);
-                    ShowForwardSearchResult(win, srcPath, flags.forwardSearchLine, 0, ret, page, rects);
-                }
-                continue;
-            }
-        }
         win = LoadOnStartup(path, flags, !win);
         if (!win) {
             exitCode++;
@@ -2007,19 +1932,11 @@ ContinueOpenWindow:
             PrintCurrentFile(win, flags.exitWhenDone);
         }
     }
-    if (tabToSelect) {
-        SelectTabInWindow(tabToSelect);
-        MaybeStartSearch(tabToSelect->win, flags.search);
-        MaybeGoTo(win, flags.namedDest, flags.pageNumber);
-    }
 
     nWithDde = gDdeOpenOnStartup.Size();
     if (nWithDde > 0) {
         logf("Loading %d documents queued by dde open\n", nWithDde);
         for (char* path : gDdeOpenOnStartup) {
-            if (restoreSession && FindMainWindowByFile(path, false)) {
-                continue;
-            }
             win = LoadOnStartup(path, flags, !win);
             if (!win) {
                 exitCode++;
@@ -2120,11 +2037,6 @@ Exit:
         ::ExitProcess(exitCode);
     }
 
-    if (gInitialSessionData) {
-        FreeSessionDataVec(gInitialSessionData);
-        delete gInitialSessionData;
-        gInitialSessionData = nullptr;
-    }
     FreeExternalViewers();
     while (gWindows.size() > 0) {
         DeleteMainWindow(gWindows.at(0));

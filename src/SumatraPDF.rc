@@ -233,18 +233,16 @@ BEGIN
 
     GROUPBOX        "Updates",IDC_GROUP_UPDATE,118,14,366,48
     CONTROL         "Automatically check for &updates",IDC_CHECK_FOR_UPDATES,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,32,340,10
-    GROUPBOX        "Startup and session",IDC_GROUP_SESSION,118,70,366,120
+    GROUPBOX        "Startup and session",IDC_GROUP_SESSION,118,70,366,84
     CONTROL         "Remember &opened files",IDC_REMEMBER_OPENED_FILES,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,88,340,10
     CONTROL         "&Remember settings for each document",IDC_REMEMBER_STATE_PER_DOCUMENT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,146,106,326,10
-    CONTROL         "Restore the last &session at startup",IDC_RESTORE_SESSION,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,124,340,10
-    CONTROL         "&Lazy-load inactive tabs",IDC_LAZY_LOADING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,146,142,326,10
-    CONTROL         "Open new files in the existing &instance",IDC_REUSE_INSTANCE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,160,340,10
-    GROUPBOX        "File changes",IDC_GROUP_FILE_CHANGES,118,198,366,48
-    CONTROL         "Automatically &reload changed documents",IDC_RELOAD_MODIFIED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,216,340,10
+    CONTROL         "Open new files in the existing &instance",IDC_REUSE_INSTANCE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,124,340,10
+    GROUPBOX        "File changes",IDC_GROUP_FILE_CHANGES,118,162,366,48
+    CONTROL         "Automatically &reload changed documents",IDC_RELOAD_MODIFIED,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,132,180,340,10
 
-    GROUPBOX        "Annotations",IDC_GROUP_ANNOT_AUTHOR,118,254,366,44
-    LTEXT           "Default &author:",IDC_DEFAULT_AUTHOR_LABEL,132,272,108,9
-    EDITTEXT        IDC_DEFAULT_AUTHOR,244,269,226,14,ES_AUTOHSCROLL | WS_TABSTOP
+    GROUPBOX        "Annotations",IDC_GROUP_ANNOT_AUTHOR,118,218,366,44
+    LTEXT           "Default &author:",IDC_DEFAULT_AUTHOR_LABEL,132,236,108,9
+    EDITTEXT        IDC_DEFAULT_AUTHOR,244,233,226,14,ES_AUTOHSCROLL | WS_TABSTOP
 
     GROUPBOX        "Appearance",IDC_GROUP_APPEARANCE,118,14,366,102
     LTEXT           "&Theme:",IDC_THEME_LABEL,132,32,108,9

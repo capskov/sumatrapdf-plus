@@ -885,8 +885,6 @@ static const int gSettingsGeneralControls[] = {IDC_GROUP_UPDATE,
                                                IDC_GROUP_SESSION,
                                                IDC_REMEMBER_OPENED_FILES,
                                                IDC_REMEMBER_STATE_PER_DOCUMENT,
-                                               IDC_RESTORE_SESSION,
-                                               IDC_LAZY_LOADING,
                                                IDC_REUSE_INSTANCE,
                                                IDC_GROUP_FILE_CHANGES,
                                                IDC_RELOAD_MODIFIED,
@@ -2001,9 +1999,6 @@ static void UpdateSettingsDependencies(HWND hDlg) {
     bool showToolbar = IsDlgButtonChecked(hDlg, IDC_SHOW_TOOLBAR) == BST_CHECKED;
     EnableWindow(GetDlgItem(hDlg, IDC_SHOW_ANNOT_TOOLBAR_BUTTONS), showToolbar);
 
-    bool restoreSession = IsDlgButtonChecked(hDlg, IDC_RESTORE_SESSION) == BST_CHECKED;
-    EnableWindow(GetDlgItem(hDlg, IDC_LAZY_LOADING), restoreSession);
-
     bool askAi = IsDlgButtonChecked(hDlg, IDC_ENABLE_ASK_AI) == BST_CHECKED;
     EnableWindow(GetDlgItem(hDlg, IDC_AI_PROVIDER), askAi);
 
@@ -2516,8 +2511,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             CheckDlgButton(hDlg, IDC_CHECK_FOR_UPDATES, prefs->checkForUpdates ? BST_CHECKED : BST_UNCHECKED);
             EnableWindow(GetDlgItem(hDlg, IDC_CHECK_FOR_UPDATES), HasPermission(Perm::InternetAccess));
             CheckDlgButton(hDlg, IDC_REMEMBER_OPENED_FILES, prefs->rememberOpenedFiles ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(hDlg, IDC_RESTORE_SESSION, prefs->restoreSession ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(hDlg, IDC_LAZY_LOADING, prefs->lazyLoading ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_REUSE_INSTANCE, prefs->reuseInstance ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_NO_HOME_TAB, !prefs->noHomeTab ? BST_CHECKED : BST_UNCHECKED);
             CheckDlgButton(hDlg, IDC_SHOW_MENUBAR_WITH_TABS, prefs->showMenubarWithTabs ? BST_CHECKED : BST_UNCHECKED);
@@ -2741,7 +2734,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             HwndSetDlgItemText(hDlg, IDC_GROUP_UPDATE, _TRA("Updates"));
             HwndSetDlgItemText(hDlg, IDC_GROUP_SESSION, _TRA("Startup and session"));
             HwndSetDlgItemText(hDlg, IDC_GROUP_FILE_CHANGES, _TRA("File changes"));
-            HwndSetDlgItemText(hDlg, IDC_LAZY_LOADING, _TRA("&Lazy-load inactive tabs"));
             HwndSetDlgItemText(hDlg, IDC_GROUP_APPEARANCE, _TRA("Appearance"));
             HwndSetDlgItemText(hDlg, IDC_THEME_LABEL, _TRA("&Theme:"));
             HwndSetDlgItemText(hDlg, IDC_LIGHT_WARM_RESET, _TRA("Reset"));
@@ -2835,7 +2827,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
             HwndSetDlgItemText(hDlg, IDC_USE_TABS, _TRA("Use &tabs (requires restart)"));
             HwndSetDlgItemText(hDlg, IDC_CHECK_FOR_UPDATES, _TRA("Automatically check for &updates"));
             HwndSetDlgItemText(hDlg, IDC_REMEMBER_OPENED_FILES, _TRA("Remember &opened files"));
-            HwndSetDlgItemText(hDlg, IDC_RESTORE_SESSION, _TRA("Restore the last &session at startup"));
             HwndSetDlgItemText(hDlg, IDC_REUSE_INSTANCE, _TRA("Open new files in the existing &instance"));
             HwndSetDlgItemText(hDlg, IDC_NO_HOME_TAB, _TRA("Keep a &Home tab (requires restart)"));
             HwndSetDlgItemText(hDlg, IDC_SHOW_MENUBAR_WITH_TABS, _TRA("Show the &menu bar with tabs"));
@@ -3227,8 +3218,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
                     prefs->useTabs = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_USE_TABS));
                     prefs->checkForUpdates = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_CHECK_FOR_UPDATES));
                     prefs->rememberOpenedFiles = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REMEMBER_OPENED_FILES));
-                    prefs->restoreSession = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_RESTORE_SESSION));
-                    prefs->lazyLoading = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_LAZY_LOADING));
                     prefs->reuseInstance = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_REUSE_INSTANCE));
                     prefs->noHomeTab = (BST_CHECKED != IsDlgButtonChecked(hDlg, IDC_NO_HOME_TAB));
                     prefs->showMenubarWithTabs = (BST_CHECKED == IsDlgButtonChecked(hDlg, IDC_SHOW_MENUBAR_WITH_TABS));
@@ -3341,7 +3330,6 @@ static INT_PTR CALLBACK Dialog_Settings_Proc(HWND hDlg, UINT msg, WPARAM wp, LPA
 
                 case IDC_USE_TABS:
                 case IDC_SHOW_TOOLBAR:
-                case IDC_RESTORE_SESSION:
                 case IDC_ENABLE_ASK_AI:
                 case IDC_ENABLE_INLINE_TRANSLATE:
                     UpdateSettingsDependencies(hDlg);

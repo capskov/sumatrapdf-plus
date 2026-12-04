@@ -232,10 +232,8 @@ Start-Sleep -Milliseconds 2000
 Step 'watcher: external B not modified by app' ((New-Sha $A) -eq $shaB0)
 
 # ------------------------------------------------------------------ 1) in-place save (Ctrl+Shift+S)
-[Ext103]::SetForegroundWindow($frame) | Out-Null
-Start-Sleep -Milliseconds 400
-[Ext103]::Combo(0x11, 0x10)
-[Ext103]::Combo(0x10, 0x53)
+# Invoke the exact accelerator command on the owned window without sending global keys.
+[Ext103]::PostMessage($frame, 0x111, [IntPtr]272, [IntPtr]0) | Out-Null
 Start-Sleep -Seconds 3
 Step 'save-in-place: external B intact' ((New-Sha $A) -eq $shaB0)
 

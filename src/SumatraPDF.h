@@ -144,7 +144,6 @@ DocControllerCallback* CreateControllerCallbackHandler(MainWindow* win);
 
 bool NeedsWindowEmbeddingHacks();
 bool SettingsUseTabs();
-bool SettingsRestoreSession();
 bool SettingsRememberOpenedFiles();
 
 void InitializePolicies(bool restrict);
