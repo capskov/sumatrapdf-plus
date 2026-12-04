@@ -380,7 +380,8 @@ static void PageEditWorker(PageEditJob* job) {
         }
     }
 #endif
-    if (IsPageEditMutation(job->action) && !gRenderCache->WaitForRenderingComplete(job->dm)) {
+    if (IsPageEditMutation(job->action) &&
+        (!gRenderCache->WaitForRenderingComplete(job->dm) || !SidebarThumbsWaitForRendering(engine))) {
         uitask::Post(MkFunc0<PageEditJob>(PageEditFinished, job), "PageEditFinished");
         return;
     }
@@ -442,20 +443,26 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     if (!PageEditAvailable(win)) { delete job; return; }
     bool mutates = IsPageEditMutation(job->action);
     WindowTab* tab = win->CurrentTab();
-    if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
-    if (!IsMainWindowValid(win) || win->pageEditInProgress || win->CurrentTab() != tab) { delete job; return; }
     EngineBase* engine = tab->GetEngine();
     job->tab = tab;
     job->dm = tab->AsFixed();
     job->engine = engine;
     engine->AddRef();
+    u32 pageVersion = EngineMupdfPageStructureVersion(engine);
+    auto sameDocument = [&] {
+        return IsMainWindowValid(win) && !win->pageEditInProgress && win->CurrentTab() == tab &&
+               tab->AsFixed() == job->dm && tab->GetEngine() == engine &&
+               EngineMupdfPageStructureVersion(engine) == pageVersion;
+    };
+    if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
+    if (!sameDocument()) { delete job; return; }
     job->owner = win->hwndFrame;
     job->win = win;
     // Insertions may deliberately select the first page beyond the old end.
     job->gotoPage = std::max(1, job->gotoPage);
 
     AbortFinding(win, true, true, true);
-    if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->AsFixed() != job->dm) { delete job; return; }
+    if (!sameDocument()) { delete job; return; }
     SendMessageW(win->hwndFrame, WM_COMMAND, CmdStopReadAloud, 0);
     DeleteSelectionToolbar(win);
     DeleteOldSelectionInfo(win, true);
@@ -470,7 +477,7 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
         ClearPdfMarkupOverlays(tab);
     }
 
-    if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->AsFixed() != job->dm) {
+    if (!sameDocument()) {
         delete job;
         return;
     }
@@ -488,7 +495,11 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
 
 void PageEditDelete(MainWindow* win, Vec<int> pages) {
     if (!PageEditValidate(win, true) || pages.IsEmpty()) return;
-    EngineBase* engine = win->CurrentTab()->GetEngine();
+    WindowTab* tab = win->CurrentTab();
+    EngineBase* engine = tab->GetEngine();
+    engine->AddRef();
+    defer { engine->Release(); };
+    u32 pageVersion = EngineMupdfPageStructureVersion(engine);
     int pageCount = engine->PageCount();
     Vec<int> unique;
     for (int p = 1; p <= pageCount; p++) {
@@ -503,6 +514,8 @@ void PageEditDelete(MainWindow* win, Vec<int> pages) {
                        _TRW("Delete pages"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
         return;
     }
+    if (!IsMainWindowValid(win) || win->CurrentTab() != tab || tab->GetEngine() != engine ||
+        EngineMupdfPageStructureVersion(engine) != pageVersion) return;
     auto* job = new PageEditJob;
     job->action = PageEditActDelete;
     job->pages = unique;
@@ -595,6 +608,7 @@ struct PagesFromFileDlg {
     MainWindow* win = nullptr;
     WindowTab* tab = nullptr;
     EngineBase* engine = nullptr;
+    u32 pageVersion = 0;
     ~PagesFromFileDlg() {
         if (engine) engine->Release();
     }
@@ -669,7 +683,8 @@ static bool PagesFromFileReadInt(HWND hwnd, int* out) {
 
 static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
     if (!IsMainWindowValid(dlg->win) || dlg->win->CurrentTab() != dlg->tab ||
-        dlg->tab->GetEngine() != dlg->engine) {
+        dlg->tab->GetEngine() != dlg->engine ||
+        EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) {
         DestroyWindow(dlg->hwnd);
         return false;
     }
@@ -785,6 +800,7 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     dlg->tab = win->CurrentTab();
     dlg->engine = dlg->tab->GetEngine();
     dlg->engine->AddRef();
+    dlg->pageVersion = EngineMupdfPageStructureVersion(dlg->engine);
     dlg->mode = mode;
     dlg->targets = targets;
     dlg->font = GetDefaultGuiFont();
@@ -860,7 +876,8 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     }
     if (IsWindow(hwnd)) DestroyWindow(hwnd);
     bool sameDocument = IsMainWindowValid(win) && win->hwndFrame == owner &&
-                        win->CurrentTab() == dlg->tab && dlg->tab->GetEngine() == dlg->engine;
+                        win->CurrentTab() == dlg->tab && dlg->tab->GetEngine() == dlg->engine &&
+                        EngineMupdfPageStructureVersion(dlg->engine) == dlg->pageVersion;
     if (IsMainWindowValid(win) && win->hwndFrame == owner && ownerEnabled) {
         EnableWindow(owner, TRUE);
         SetForegroundWindow(owner);

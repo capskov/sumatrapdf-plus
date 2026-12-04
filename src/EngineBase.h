@@ -417,6 +417,8 @@ class EngineBase {
     bool unsavedOcrText = false;
     int pageCount = -1;
     u32 textCacheGeneration = 1;
+    // Independent sidebar thumbnail workers must drain before page-tree mutation.
+    volatile LONG sidebarThumbWorkers = 0;
 
     StrVec errors;
 

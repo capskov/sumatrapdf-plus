@@ -2521,8 +2521,9 @@ static void DrawListItemRow(HWND hwnd, HDC hdc, const ThumbnailLayout& item, Str
     // preview rendering. Show only the generic file-type icon.
     {
         SHFILEINFOW sfi{};
-        DWORD flags = SHGFI_ICON | SHGFI_LARGEICON;
-        HIMAGELIST himl = (HIMAGELIST)SHGetFileInfoW(ToWStrTemp(fs->filePath), 0, &sfi, sizeof(sfi), flags);
+        // File-list mode needs a type icon, not a filesystem or network probe.
+        DWORD flags = SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES;
+        HIMAGELIST himl = (HIMAGELIST)SHGetFileInfoW(ToWStrTemp(fs->filePath), FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi), flags);
         if (himl && sfi.hIcon) {
             int iconDx = std::min(thumbBox.dx, thumbBox.dy) * 2 / 3;
             int x = thumbBox.x + (thumbBox.dx - iconDx) / 2;

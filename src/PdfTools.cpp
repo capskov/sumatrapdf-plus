@@ -1086,7 +1086,10 @@ struct PdfDeletePageDialog {
     EngineBase* engine = nullptr;
     u32 pageVersion = 0;
     int pageCount = 0;
+    bool windowOwnsState = false;
     ~PdfDeletePageDialog() {
+        if (fontOwned && hFont) DeleteObject(hFont);
+        str::Free(srcPath);
         if (engine) engine->Release();
     }
 };
@@ -1121,17 +1124,21 @@ static void PdfDeletePageOnBrowse(PdfDeletePageDialog* dlg) {
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
     ofn.lpstrDefExt = L"pdf";
 
-    if (AppGetSaveFileNameW(&ofn)) {
+    HWND hwnd = dlg->hwnd;
+    if (AppGetSaveFileNameW(&ofn) && IsWindow(hwnd) &&
+        (PdfDeletePageDialog*)GetWindowLongPtrW(hwnd, GWLP_USERDATA) == dlg) {
         SetWindowTextW(dlg->hwndDestEdit, dstFileName);
     }
 }
 
 static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
+    HWND hwnd = dlg->hwnd;
+    auto alive = [&] { return IsWindow(hwnd) && (PdfDeletePageDialog*)GetWindowLongPtrW(hwnd, GWLP_USERDATA) == dlg; };
     if (!IsMainWindowValid(dlg->win) || dlg->win->CurrentTab() != dlg->tab ||
         dlg->tab->GetEngine() != dlg->engine ||
         EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) {
         MessageBoxWarning(dlg->hwnd, "文档或页面状态已改变，请重新打开此操作。", _TRA("Pages"));
-        DestroyWindow(dlg->hwnd);
+        if (alive()) DestroyWindow(hwnd);
         return;
     }
     char pages[256]{};
@@ -1166,6 +1173,7 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
     if (file::Exists(dest) &&
         AppMessageBoxW(dlg->hwnd, L"目标文件已存在，是否替换？", L"提取页面",
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    if (!alive()) return;
     MainWindow* win = dlg->win;
     if (!IsMainWindowValid(win) || win->CurrentTab() != dlg->tab || dlg->tab->GetEngine() != dlg->engine ||
         EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) return;
@@ -1217,10 +1225,8 @@ static LRESULT CALLBACK PdfDeletePageDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPA
             DestroyWindow(hwnd);
             return 0;
         case WM_NCDESTROY:
-            if (dlg->fontOwned && dlg->hFont) {
-                DeleteObject(dlg->hFont);
-                dlg->hFont = nullptr;
-            }
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            if (dlg->windowOwnsState) delete dlg;
             return DefWindowProc(hwnd, msg, wp, lp);
     }
     return DefWindowProc(hwnd, msg, wp, lp);
@@ -1230,7 +1236,7 @@ static constexpr const WCHAR* kPdfDeletePageWinClassName = L"SUMATRA_PDF_DELETE_
 static bool gPdfDeletePageWinClassRegistered = false;
 
 static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialPage) {
-    if (!win || !win->IsDocLoaded()) {
+    if (!PageEditAvailable(win)) {
         return;
     }
     WindowTab* tab = win->CurrentTab();
@@ -1242,7 +1248,7 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialP
     }
 
     int pageCount = win->ctrl ? win->ctrl->PageCount() : 0;
-    if (pageCount < 2) {
+    if (pageCount < (isExtract ? 1 : 2)) {
         return;
     }
     logf("ShowPdfPageRangeDialog: opening %s dialog for '%s', %d pages\n", isExtract ? "extract" : "delete",
@@ -1291,10 +1297,10 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialP
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                                 dlgW, dlgH, win->hwndFrame, nullptr, h, dlg);
     if (!hwnd) {
-        str::Free(dlg->srcPath);
         delete dlg;
         return;
     }
+    dlg->windowOwnsState = true;
 
     int x = m.padding;
     int y = m.padding;

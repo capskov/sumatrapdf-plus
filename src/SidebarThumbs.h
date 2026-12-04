@@ -3,6 +3,7 @@
 
 struct MainWindow;
 struct WindowTab;
+class EngineBase;
 
 // One sidebar column shows one of these. Favorites used to sit in a second pane.
 enum class SidebarView {
@@ -43,3 +44,6 @@ bool SidebarThumbsHandleKey(MSG& msg);
 // and the panel is reset once a structural edit has been applied.
 Vec<int> SidebarThumbsSelectedPages(MainWindow* win);
 void SidebarThumbsAfterPageEdit(MainWindow* win);
+
+// Worker-thread only. Wait for rendering, not UI delivery.
+bool SidebarThumbsWaitForRendering(EngineBase* engine);

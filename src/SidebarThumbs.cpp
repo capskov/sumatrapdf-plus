@@ -357,6 +357,7 @@ static int FirstMissingVisiblePage(SidebarThumbsWnd* t) {
 
 struct SidebarThumbJob {
     u32 generation = 0;
+    u32 pageVersion = 0;
     HWND hwnd = nullptr;
     EngineBase* engine = nullptr;
     int pageNo = 0;
@@ -385,6 +386,7 @@ static void SidebarThumbWorker(SidebarThumbJob* job) {
         args.darkProfile = &job->profile;
     }
     job->bmp = job->engine->RenderPage(args);
+    InterlockedDecrement(&job->engine->sidebarThumbWorkers);
     uitask::Post(MkFunc0<SidebarThumbJob>(SidebarThumbDeliver, job), "SidebarThumb");
 }
 
@@ -408,7 +410,8 @@ static void SidebarThumbDeliver(SidebarThumbJob* job) {
     t->rendering = false;
     WindowTab* tab = t->win->CurrentTab();
     if (IsWindowVisible(t->hwnd) && !t->win->pageEditInProgress && job->bmp && job->themeHash == t->themeHash &&
-        job->generation == t->generation && tab && tab->GetEngine() == job->engine) {
+        job->generation == t->generation && tab && tab->GetEngine() == job->engine &&
+        job->pageVersion == EngineMupdfPageStructureVersion(job->engine)) {
         ApplyRenderThemePostColors(job->engine, job->bmp, job->pageNo, job->zoom, &job->box,
                                    job->hasProfile ? &job->profile : nullptr);
         StoreThumb(t, job->pageNo, job->bmp);
@@ -469,6 +472,7 @@ static void RenderOneThumb(SidebarThumbsWnd* t) {
     auto* job = new SidebarThumbJob();
     job->hwnd = t->hwnd;
     job->generation = t->generation;
+    job->pageVersion = EngineMupdfPageStructureVersion(engine);
     job->engine = engine;
     job->pageNo = pageNo;
     job->zoom = zoom;
@@ -478,6 +482,7 @@ static void RenderOneThumb(SidebarThumbsWnd* t) {
     job->themeHash = profile.hash;
     engine->AddRef();
     t->rendering = true;
+    InterlockedIncrement(&engine->sidebarThumbWorkers);
     RunAsync(MkFunc0<SidebarThumbJob>(SidebarThumbWorker, job), "SidebarThumb");
 }
 
@@ -823,6 +828,15 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     SetTimer(job->hwnd, kThumbRenderTimerId, 1, nullptr);
 }
 
+bool SidebarThumbsWaitForRendering(EngineBase* engine) {
+    ULONGLONG start = GetTickCount64();
+    while (InterlockedCompareExchange(&engine->sidebarThumbWorkers, 0, 0) != 0) {
+        if (GetTickCount64() - start >= 5000) return false;
+        Sleep(10);
+    }
+    return true;
+}
+
 static void ThumbEditWorker(ThumbEditJob* job) {
     if (job->action == ThumbCopy || job->action == ThumbCut) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
@@ -842,7 +856,7 @@ static void ThumbEditWorker(ThumbEditJob* job) {
                 return;
             }
         }
-        if (!gRenderCache->WaitForRenderingComplete(job->dm)) {
+        if (!gRenderCache->WaitForRenderingComplete(job->dm) || !SidebarThumbsWaitForRendering(job->engine)) {
             uitask::Post(MkFunc0<ThumbEditJob>(ThumbEditFinished, job), "ThumbEditFinished");
             return;
         }
