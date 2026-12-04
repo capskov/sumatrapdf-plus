@@ -188,14 +188,14 @@ Vec<int> PageEditSelectedOrCurrent(MainWindow* win, int pageNo) {
 
 // Write a complete extraction before replacing the requested output. A failed
 // write must not truncate an existing PDF. The temporary file is on the same volume.
-bool PageEditWriteExtractedPages(const char* dest, const char* source, ByteSlice data) {
-    if (!data.size() || path::IsSame(dest, source) || path::IsSameFileIdentity(dest, source)) return false;
+bool PageEditWriteExtractedPages(const char* dest, const char* source, ByteSlice data, bool allowOverwrite) {
+    if (!data.size() || data.size() > MAXDWORD || path::IsSame(dest, source) || path::IsSameFileIdentity(dest, source)) return false;
     WCHAR staged[MAX_PATH]{};
     if (!GetTempFileNameW(ToWStrTemp(path::GetDirTemp(dest)), L"spx", 0, staged)) return false;
     AutoFreeStr stagedPath(str::Dup(ToUtf8Temp(staged)));
     if (file::WriteFile(stagedPath, data) &&
         !path::IsSame(dest, source) && !path::IsSameFileIdentity(dest, source) &&
-        MoveFileExW(staged, ToWStrTemp(dest), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        MoveFileExW(staged, ToWStrTemp(dest), MOVEFILE_WRITE_THROUGH | (allowOverwrite ? MOVEFILE_REPLACE_EXISTING : 0))) {
         return true;
     }
     DeleteFileW(staged);
@@ -216,7 +216,7 @@ struct PageEditJob {
     ByteSlice data, clipboard;
     AutoFreeStr path;
     int action = 0, at = 0, gotoPage = 1, result = 0;
-    bool ok = false, ownerEnabled = false, paused = false;
+    bool ok = false, ownerEnabled = false, paused = false, allowOverwrite = false;
     ~PageEditJob() {
         data.Free();
         clipboard.Free();
@@ -354,6 +354,12 @@ static void PageEditFinished(PageEditJob* job) {
         }
     }
 
+    if (job->ok && job->action == PageEditActExtract) {
+        // Preserve the original toolbar extraction behavior: open the output.
+        LoadArgs args(job->path, job->win);
+        StartLoadDocument(&args);
+        return;
+    }
     if (job->ok && IsPageEditMutation(job->action)) {
         PageEditRefresh(job->win, job->dm, job->tab, job->gotoPage, true);
     }
@@ -411,7 +417,7 @@ static void PageEditWorker(PageEditJob* job) {
             break;
         case PageEditActExtract:
             job->clipboard = EngineMupdfCopyPages(engine, job->pages);
-            job->ok = PageEditWriteExtractedPages(job->path, engine->FilePath(), job->clipboard);
+            job->ok = PageEditWriteExtractedPages(job->path, engine->FilePath(), job->clipboard, job->allowOverwrite);
             break;
         case PageEditActDelete:
             job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
@@ -572,7 +578,7 @@ void PageEditReplace(MainWindow* win, Vec<int> targets, const char* path, Vec<in
     StartPageEditJob(job, win);
 }
 
-void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path) {
+void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path, bool allowOverwrite) {
     if (!PageEditAvailable(win) || pages.IsEmpty() || str::IsEmpty(path)) return;
     auto* engine = win->CurrentTab()->GetEngine();
     if (path::IsSame(path, engine->FilePath()) || path::IsSameFileIdentity(path, engine->FilePath())) {
@@ -581,6 +587,7 @@ void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path) {
     }
     auto* job = new PageEditJob;
     job->action = PageEditActExtract;
+    job->allowOverwrite = allowOverwrite;
     job->pages = pages;
     job->path.Set(str::Dup(path));
     StartPageEditJob(job, win);

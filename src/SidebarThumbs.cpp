@@ -750,7 +750,7 @@ struct ThumbEditJob {
     ByteSlice clipboard;
     AutoFreeStr filePath;
     int action = 0, at = 0, page = 1;
-    bool ok = false, ownerEnabled = false, paused = false;
+    bool ok = false, ownerEnabled = false, paused = false, allowOverwrite = false;
     ~ThumbEditJob() {
         clipboard.Free();
         engine->Release();
@@ -764,6 +764,7 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     job->win->pageEditInProgress = false;
     if (job->ownerEnabled && IsWindow(job->owner)) EnableWindow(job->owner, TRUE);
     auto* t = IsWindow(job->hwnd) ? (SidebarThumbsWnd*)GetWindowLongPtrW(job->hwnd, GWLP_USERDATA) : nullptr;
+    if (t && t->win != job->win) t = nullptr;
     if (t) {
         t->busy = false;
         EnableWindow(job->hwnd, TRUE);
@@ -843,7 +844,7 @@ static void ThumbEditWorker(ThumbEditJob* job) {
         job->ok = job->clipboard.size() > 0;
     } else if (job->action == ThumbExtract) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
-        job->ok = PageEditWriteExtractedPages(job->filePath, job->engine->FilePath(), job->clipboard);
+        job->ok = PageEditWriteExtractedPages(job->filePath, job->engine->FilePath(), job->clipboard, job->allowOverwrite);
     } else {
         if (job->action == ThumbInsertBefore || job->action == ThumbInsertAfter || job->action == ThumbPasteImage) {
             ByteSlice source = job->action == ThumbPasteImage ? job->clipboard : file::ReadFile(job->filePath);
@@ -956,6 +957,7 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         job->at = job->page - (action == ThumbPasteBefore ? 1 : 0);
         job->page = job->at + 1;
     }
+    u32 pageVersion = EngineMupdfPageStructureVersion(engine);
     if (action == ThumbInsertBefore || action == ThumbInsertAfter || action == ThumbExtract) {
         job->filePath = ChoosePageFile(t->win->hwndFrame, action == ThumbExtract);
         if (!job->filePath) {
@@ -964,9 +966,14 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         }
         if (action == ThumbExtract && (path::IsSame(job->filePath, engine->FilePath()) ||
                                        path::IsSameFileIdentity(job->filePath, engine->FilePath()))) {
-            MessageBoxWarning(t->hwnd, _TRA("Choose a different file for extracted pages."), _TRA("Pages"));
+            MessageBoxWarning(job->owner, _TRA("Choose a different file for extracted pages."), _TRA("Pages"));
             delete job;
             return;
+        }
+        if (action == ThumbExtract) {
+            job->allowOverwrite = file::Exists(job->filePath);
+            if (job->allowOverwrite && AppMessageBoxW(job->owner, L"目标文件已存在，是否替换？", L"提取页面",
+                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) { delete job; return; }
         }
     }
     if (action == ThumbPasteImage) {
@@ -981,7 +988,9 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         job->page = job->at + 1;
     }
     if (!IsMainWindowValid(job->win) || !IsWindow(job->hwnd) || job->win->CurrentTab() != job->tab ||
-        job->tab->AsFixed() != job->dm) {
+        job->tab->AsFixed() != job->dm || job->tab->GetEngine() != job->engine ||
+        EngineMupdfPageStructureVersion(job->engine) != pageVersion || job->win->pageEditInProgress ||
+        (SidebarThumbsWnd*)GetWindowLongPtrW(job->hwnd, GWLP_USERDATA) != t) {
         delete job;
         return;
     }

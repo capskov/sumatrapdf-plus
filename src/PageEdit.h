@@ -38,8 +38,8 @@ void PageEditRotate(MainWindow* win, Vec<int> pages, bool clockwise);
 void PageEditInsert(MainWindow* win, int at, const char* path, Vec<int> sourcePages);
 void PageEditReplace(MainWindow* win, Vec<int> targets, const char* path, Vec<int> sourcePages);
 void PageEditInsertBlank(MainWindow* win, int at, int count);
-void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path);
-bool PageEditWriteExtractedPages(const char* dest, const char* source, ByteSlice data);
+void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path, bool allowOverwrite);
+bool PageEditWriteExtractedPages(const char* dest, const char* source, ByteSlice data, bool allowOverwrite);
 void PageEditUndo(MainWindow* win);
 void PageEditRedo(MainWindow* win);
 

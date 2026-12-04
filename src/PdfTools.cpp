@@ -1170,7 +1170,8 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
         return;
     }
     // A typed destination bypasses the file browser's overwrite prompt.
-    if (file::Exists(dest) &&
+    bool allowOverwrite = file::Exists(dest);
+    if (allowOverwrite &&
         AppMessageBoxW(dlg->hwnd, L"目标文件已存在，是否替换？", L"提取页面",
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
     if (!alive()) return;
@@ -1178,7 +1179,7 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
     if (!IsMainWindowValid(win) || win->CurrentTab() != dlg->tab || dlg->tab->GetEngine() != dlg->engine ||
         EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) return;
     DestroyWindow(dlg->hwnd);
-    PageEditExtract(win, parsedPages, dest);
+    PageEditExtract(win, parsedPages, dest, allowOverwrite);
 
 }
 
