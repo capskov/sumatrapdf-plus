@@ -686,47 +686,6 @@ enum ThumbPageAction {
     ThumbRotateRightPerm
 };
 
-static UINT PageClipboardFormat() {
-    return RegisterClipboardFormatW(L"SumatraPDF-Plus.Pages.v1");
-}
-
-static bool WritePageClipboard(HWND hwnd, ByteSlice data) {
-    if (!data.size() || !OpenClipboard(hwnd)) return false;
-    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, data.size() + sizeof(u64));
-    bool ok = false;
-    if (memory) {
-        auto* dst = (u8*)GlobalLock(memory);
-        if (dst) {
-            u64 size = data.size();
-            memcpy(dst, &size, sizeof(size));
-            memcpy(dst + sizeof(size), data.data(), data.size());
-            GlobalUnlock(memory);
-            if (EmptyClipboard() && SetClipboardData(PageClipboardFormat(), memory)) ok = true;
-        }
-        if (!ok) GlobalFree(memory);
-    }
-    CloseClipboard();
-    return ok;
-}
-
-static ByteSlice ReadPageClipboard(HWND hwnd) {
-    ByteSlice result;
-    if (!OpenClipboard(hwnd)) return result;
-    HGLOBAL memory = GetClipboardData(PageClipboardFormat());
-    SIZE_T total = memory ? GlobalSize(memory) : 0;
-    auto* src = memory ? (u8*)GlobalLock(memory) : nullptr;
-    if (src && total >= sizeof(u64)) {
-        u64 size;
-        memcpy(&size, src, sizeof(size));
-        if (size && size <= total - sizeof(size) && size <= 256 * 1024 * 1024) {
-            result = ByteSlice((u8*)memdup(src + sizeof(size), (size_t)size), (size_t)size);
-        }
-    }
-    if (src) GlobalUnlock(memory);
-    CloseClipboard();
-    return result;
-}
-
 static ByteSlice ReadClipboardImage(HWND hwnd) {
     ByteSlice result;
     if (!OpenClipboard(hwnd)) return result;
@@ -830,15 +789,19 @@ static void ThumbEditFinished(ThumbEditJob* job) {
             job->dm->RefreshPageStructure(job->page);
             tab->askedToSaveAnnotations = false;
         }
+        if (!job->ok) {
+            MessageBoxWarning(job->win->hwndFrame, _TRA("Unable to edit or copy the selected pages."), _TRA("Pages"));
+        }
         return;
     }
     if (job->action == ThumbCopy || job->action == ThumbCut) {
-        job->ok = job->ok && WritePageClipboard(job->hwnd, job->clipboard);
+        job->ok = job->ok && WritePageClipboardData(job->hwnd, job->clipboard);
         if (job->ok && job->action == ThumbCut) {
-            ThumbStartAction(t, ThumbDelete);
+            // Delete exactly the pages that were copied, not the live selection.
+            PageEditDelete(job->win, job->selected);
             return;
         }
-    } else if (job->action != ThumbExtract) {
+    } else if (job->ok && job->action != ThumbExtract) {
         gRenderCache->FreeForDisplayModel(job->dm);
         job->dm->RefreshPageStructure(job->page);
         job->tab->askedToSaveAnnotations = false;
@@ -860,13 +823,29 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     SetTimer(job->hwnd, kThumbRenderTimerId, 1, nullptr);
 }
 
+// Write a complete extraction before replacing the requested output. A failed
+// write must not truncate an existing PDF. The temporary file is on the same volume.
+static bool WriteExtractedPages(const char* dest, const char* source, ByteSlice data) {
+    if (!data.size() || path::IsSame(dest, source) || path::IsSameFileIdentity(dest, source)) return false;
+    WCHAR staged[MAX_PATH]{};
+    if (!GetTempFileNameW(ToWStrTemp(path::GetDirTemp(dest)), L"spx", 0, staged)) return false;
+    AutoFreeStr stagedPath(str::Dup(ToUtf8Temp(staged)));
+    if (file::WriteFile(stagedPath, data) &&
+        !path::IsSame(dest, source) && !path::IsSameFileIdentity(dest, source) &&
+        MoveFileExW(staged, ToWStrTemp(dest), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        return true;
+    }
+    DeleteFileW(staged);
+    return false;
+}
+
 static void ThumbEditWorker(ThumbEditJob* job) {
     if (job->action == ThumbCopy || job->action == ThumbCut) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
         job->ok = job->clipboard.size() > 0;
     } else if (job->action == ThumbExtract) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
-        job->ok = job->clipboard.size() && file::WriteFile(job->filePath, job->clipboard);
+        job->ok = WriteExtractedPages(job->filePath, job->engine->FilePath(), job->clipboard);
     } else {
         if (job->action == ThumbInsertBefore || job->action == ThumbInsertAfter || job->action == ThumbPasteImage) {
             ByteSlice source = job->action == ThumbPasteImage ? job->clipboard : file::ReadFile(job->filePath);
@@ -971,7 +950,7 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
         }
     }
     if (action == ThumbPasteBefore || action == ThumbPasteAfter) {
-        job->clipboard = ReadPageClipboard(t->hwnd);
+        job->clipboard = ReadPageClipboardData(t->hwnd);
         if (!job->clipboard.size()) {
             delete job;
             return;
@@ -985,7 +964,8 @@ static void ThumbStartAction(SidebarThumbsWnd* t, int action, int at) {
             delete job;
             return;
         }
-        if (action == ThumbExtract && path::IsSame(job->filePath, engine->FilePath())) {
+        if (action == ThumbExtract && (path::IsSame(job->filePath, engine->FilePath()) ||
+                                       path::IsSameFileIdentity(job->filePath, engine->FilePath()))) {
             MessageBoxWarning(t->hwnd, _TRA("Choose a different file for extracted pages."), _TRA("Pages"));
             delete job;
             return;

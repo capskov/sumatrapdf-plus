@@ -40,13 +40,14 @@
 #include "PageEdit.h"
 #include "EditAnnotations.h"
 
-// Page clipboard format is shared with the thumbnail sidebar.
+// Page clipboard format and size limit are shared with the thumbnail sidebar.
+static constexpr size_t kMaxPageClipboardBytes = 256u * 1024u * 1024u;
 static UINT PageClipboardFormat() {
     return RegisterClipboardFormatW(L"SumatraPDF-Plus.Pages.v1");
 }
 
 bool WritePageClipboardData(HWND hwnd, ByteSlice data) {
-    if (!data.size() || !OpenClipboard(hwnd)) return false;
+    if (!data.size() || data.size() > kMaxPageClipboardBytes || !OpenClipboard(hwnd)) return false;
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, data.size() + sizeof(u64));
     bool ok = false;
     if (memory) {
@@ -73,7 +74,7 @@ ByteSlice ReadPageClipboardData(HWND hwnd) {
     if (src && total >= sizeof(u64)) {
         u64 size;
         memcpy(&size, src, sizeof(size));
-        if (size && size <= total - sizeof(size) && size <= 256 * 1024 * 1024) {
+        if (size && size <= total - sizeof(size) && size <= kMaxPageClipboardBytes) {
             result = ByteSlice((u8*)memdup(src + sizeof(size), (size_t)size), (size_t)size);
         }
     }
@@ -391,12 +392,12 @@ static void PageEditWorker(PageEditJob* job) {
             job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
             break;
         case PageEditActInsert: {
+            // This dialog accepts PDF files only. The engine validates the PDF and
+            // selected pages; do not duplicate the entire source via image import.
             ByteSlice source = file::ReadFile(job->path);
-            ByteSlice imported = EngineMupdfImportPageData(engine, source);
+            if (!source.size()) break;
+            job->ok = EngineMupdfEditPageOrder(engine, job->order, source, job->at, &job->sourcePages);
             source.Free();
-            if (!imported.size()) break;
-            job->ok = EngineMupdfEditPageOrder(engine, job->order, imported, job->at, &job->sourcePages);
-            imported.Free();
             break;
         }
         case PageEditActReplace: {
@@ -554,6 +555,11 @@ void PageEditRedo(MainWindow* win) {
 
 struct PagesFromFileDlg {
     MainWindow* win = nullptr;
+    WindowTab* tab = nullptr;
+    EngineBase* engine = nullptr;
+    ~PagesFromFileDlg() {
+        if (engine) engine->Release();
+    }
     HWND hwnd = nullptr, hTarget = nullptr, hPath = nullptr, hSource = nullptr;
     HWND hBrowse = nullptr, hOk = nullptr, hCancel = nullptr, hHint = nullptr;
     HFONT font = nullptr;
@@ -567,7 +573,7 @@ struct PagesFromFileDlg {
 static constexpr const WCHAR* kPagesFromFileClass = L"SUMATRA_PAGES_FROM_FILE";
 
 static void PagesFromFileLayout(PagesFromFileDlg* dlg) {
-    if (!dlg->hwnd) return;
+    if (!dlg || !dlg->hwnd) return;
     RECT rc{};
     GetClientRect(dlg->hwnd, &rc);
     int pad = DpiScale(dlg->hwnd, 14);
@@ -624,7 +630,12 @@ static bool PagesFromFileReadInt(HWND hwnd, int* out) {
 }
 
 static bool PagesFromFileOnOk(PagesFromFileDlg* dlg) {
-    EngineBase* engine = dlg->win->CurrentTab()->GetEngine();
+    if (!IsMainWindowValid(dlg->win) || dlg->win->CurrentTab() != dlg->tab ||
+        dlg->tab->GetEngine() != dlg->engine) {
+        DestroyWindow(dlg->hwnd);
+        return false;
+    }
+    EngineBase* engine = dlg->engine;
     int pageCount = engine->PageCount();
     WCHAR pathBuf[MAX_PATH]{};
     GetWindowTextW(dlg->hPath, pathBuf, dimof(pathBuf));
@@ -706,14 +717,15 @@ static LRESULT CALLBACK PagesFromFileProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             DestroyWindow(hwnd);
             return 0;
         case WM_NCDESTROY:
-            if (dlg && dlg->font) DeleteObject(dlg->font);
+            // GetDefaultGuiFont() returns a font owned by the shared font cache.
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             return DefWindowProc(hwnd, msg, wp, lp);
     }
     return DefWindowProc(hwnd, msg, wp, lp);
 }
 
 static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets) {
-    if (!win || !win->IsDocLoaded() || !win->AsFixed()) return;
+    if (!PageEditAvailable(win)) return;
     static bool classRegistered = false;
     if (!classRegistered) {
         WNDCLASSEXW wc{};
@@ -728,12 +740,13 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
         classRegistered = true;
     }
 
-    int dpi = DpiGet(win->hwndFrame);
-    if (dpi < 72) dpi = 96;
     int dlgW = DpiScale(win->hwndFrame, 620);
     int dlgH = DpiScale(win->hwndFrame, 300);
     auto* dlg = new PagesFromFileDlg;
     dlg->win = win;
+    dlg->tab = win->CurrentTab();
+    dlg->engine = dlg->tab->GetEngine();
+    dlg->engine->AddRef();
     dlg->mode = mode;
     dlg->targets = targets;
     dlg->font = GetDefaultGuiFont();
@@ -748,9 +761,9 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     dlg->hwnd = hwnd;
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)dlg);
 
-    int pageCount = win->ctrl ? win->ctrl->PageCount() : 1;
-    TempStr targetText =
-        mode == 0 ? str::FormatTemp("%d", win->ctrl ? win->ctrl->CurrentPageNo() : 1) : FormatPdfPageListTemp(targets);
+    TempStr targetText = mode == 0
+                             ? str::FormatTemp("%d", targets.IsEmpty() ? win->ctrl->CurrentPageNo() : targets[0])
+                             : FormatPdfPageListTemp(targets);
     auto makeLabel = [&](int id, const WCHAR* text) {
         HWND st = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10, hwnd,
                                   (HMENU)(INT_PTR)id, h, nullptr);
@@ -791,18 +804,31 @@ static void ShowPagesFromFileDialog(MainWindow* win, int mode, Vec<int> targets)
     ShowWindow(hwnd, SW_SHOW);
     SetFocus(dlg->hTarget);
 
-    EnableWindow(win->hwndFrame, FALSE);
-    MSG msg;
-    while (IsWindow(hwnd) && GetMessageW(&msg, nullptr, 0, 0)) {
+    HWND owner = win->hwndFrame;
+    bool ownerEnabled = IsWindowEnabled(owner);
+    EnableWindow(owner, FALSE);
+    MSG msg{};
+    while (IsWindow(hwnd)) {
+        BOOL status = GetMessageW(&msg, nullptr, 0, 0);
+        if (status <= 0) {
+            dlg->confirmed = false;
+            if (status == 0) PostQuitMessage((int)msg.wParam);
+            break;
+        }
         if (!IsDialogMessageW(hwnd, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
-    EnableWindow(win->hwndFrame, TRUE);
-    SetForegroundWindow(win->hwndFrame);
+    if (IsWindow(hwnd)) DestroyWindow(hwnd);
+    bool sameDocument = IsMainWindowValid(win) && win->hwndFrame == owner &&
+                        win->CurrentTab() == dlg->tab && dlg->tab->GetEngine() == dlg->engine;
+    if (IsMainWindowValid(win) && win->hwndFrame == owner && ownerEnabled) {
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+    }
 
-    bool confirmed = dlg->confirmed;
+    bool confirmed = dlg->confirmed && sameDocument;
     Vec<int> outTargets = dlg->outTargets;
     Vec<int> outSourcePages = dlg->outSourcePages;
     AutoFreeStr outPath;

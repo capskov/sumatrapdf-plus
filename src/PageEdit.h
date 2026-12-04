@@ -4,10 +4,10 @@
 struct MainWindow;
 struct WindowTab;
 
-// Shared page-editing entry point used by the toolbar, the reader context
-// menu and the thumbnail sidebar. All actions run off the UI thread and come
-// back through one completion path, so every surface gets the same saving,
-// undo and cache-refresh semantics.
+// Shared page-editing entry point used by toolbar and reader context menu,
+// and by the thumbnail sidebar for common actions. Legacy sidebar drag/drop,
+// paste, copy and extraction still use ThumbEditJob in SidebarThumbs.cpp.
+// Both controllers share the engine transactions and window busy guard.
 enum PageEditAction {
     PageEditActDelete = 1,
     PageEditActRotateLeft,
