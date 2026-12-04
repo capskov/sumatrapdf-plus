@@ -42,23 +42,5 @@
 - [ ] 编辑数字签名文件应提示签名可能失效；不保证维持密码学有效性。测试加密、链接、表单、文件占用等情况。
 - 原始 PDF 文字和矢量对象编辑留待 V2，不纳入 V1 强制交付。
 
-## 5. 源码与性能审查
-实际 clone 后固定官方上游和 Plus 基线 SHA，检查 merge-base、完整 diff 及测试，复用已经完成的工作。以下是静态审查定位的候选问题，并非均已复现的 Bug。
-1. src/EngineMupdf.cpp：通用 MuPDF store budget 1 GiB（作者为大型 EPUB 提升）；PDF 测试 256/512/1024 MiB 后决定。不是启动即分配 1 GiB。审查引擎关闭时多个后台等待循环、线程取消和资源所有权，不得盲目缩短超时引入 UAF。
-2. src/RenderCache.cpp：PDF 原稿色路径绕过智能颜色 profile、对象分析、额外 display list、位图重着色和专用缓存。保留已有可见页优先、过时任务取消和当前页缓存后再预渲染相邻页的优化。
-3. src/OcrService.cpp、src/SumatraPDF.cpp、cmd/gen-settings.ts：AutoOcrScanPages 原默认 true；打开、翻页和恢复标签均有自动 OCR 路径。彻底取消自动执行及旧 autoOcrOn 恢复；显式手动调用才加载模型；OCR 不自动生成目录或覆盖文件。
-4. src/DisplayModel.cpp：保留单页尺寸按需加载；连续布局需确保页尺寸准确，不可用错误尺寸换速度。
-5. src/SidebarThumbs.cpp：可见缩略图按需渲染、快速滚动取消过时任务、缓存限额、主画面优先；检查渲染锁争用。
-6. 保留安全边界；审查现有自动删除 Zone.Identifier 的代码，避免默认剥离下载文件 Windows 安全标记。正常阅读不得后台发送文档内容。
-
-参考上游 [页面编辑技术文档](https://github.com/dengxibo/sumatrapdf-plus/blob/main/docs/thumbnail-page-management-2026-10-11.md)、[命令表](https://github.com/dengxibo/sumatrapdf-plus/blob/main/docs/md/Commands.md)、[Theme.cpp](https://github.com/dengxibo/sumatrapdf-plus/blob/main/src/Theme.cpp)。
-
-## 6. 测试、构建和交付
-- [ ] 保留官方原版、原始 Plus 与定制版三个对照版本，固定同一 Windows 电脑、PDF、缩放、抗锯齿、侧栏状态；样本覆盖 A3/A1 矢量图、200–500 页工程册、扫描件、多文档标签。
-- [ ] 实测冷/热启动、打开至首屏完整、翻页、随机跳转、缩放平移、缩略图滚动、空闲 CPU、峰值/稳态内存、页面编辑与保存耗时。重复测试，报告中位数及足够样本的 P95，不得虚构结果。发现可重复的实质性阅读性能退化先定位并修正。
-- [ ] 按仓库 agents.md 与 Visual Studio C++、Bun 现有构建流程执行；实际编译、底层页面编辑测试、Windows GUI 与 DPI 测试。使用图纸副本，不得上传私人图纸或用户路径至公开仓库。
-- [ ] cap-engineering 分阶段提交：基准、模块精简、性能、GUI、页面编辑、测试；记录明确提交 SHA、实际验证结果、已知问题和剩余任务。
-- [ ] 提供 Windows x64 便携版及必要资源，OCR 可选包；按 GPL 要求提供对应源码和许可证。未编译未测试不能标记完成。
-
-## 7. 当前状态
-GUI 概念 SVG、开发规范及首批实际 C++/设置源码已提交。已改：Light-White 灰蓝主题、缩略图默认入口与选中高亮、默认单页/原稿色/自动 OCR 关闭、工具栏保存/删除/提取/页面调整/缩略图/手动 OCR、阅读区右键删除/提取按鼠标所在页预填。尚未 Windows 编译或实测；不要把源码提交当作验收完成。后续重点：实际界面布局与标签、插入/替换/撤销重做入口及事务实现、完整模块精简、性能基准和回归测试。以现有代码为基础继续，不重复设计。遇到权限、工具链或环境阻塞时记录实际原因，不伪造成功。
+## 5. 当前执行与验收
+保留以上用户确认的产品定位、界面和功能边界。2026-12-04 用户决定：在下一主要功能完成后收尾；不再无止境优化性能或强制模块物理裁剪。以 [HANDOFF.md](HANDOFF.md) 为唯一执行入口，以 [STATUS-AND-BLOCKERS.md](STATUS-AND-BLOCKERS.md) 为唯一当前状态。上述原始范围中未完成的非安全项是保留需求，不自动列为下一轮阻断任务。
