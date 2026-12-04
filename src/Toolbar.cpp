@@ -1700,8 +1700,14 @@ static LRESULT CALLBACK ToolbarNotifyWndProc(HWND hWnd, UINT uMsg, WPARAM wParam
             // Buttons with a short label still explain themselves with the long
             // tooltip; the label itself is what the toolbar paints.
             auto* tip = (NMTBGETINFOTIPW*)hdr;
-            int idx = (int)tip->iItem;
-            if (idx >= 0 && idx < kButtonsCount && gToolbarButtons[idx].label) {
+            int idx = -1;
+            for (int i = 0; i < kButtonsCount; i++) {
+                if (gToolbarButtons[i].cmdId == (int)tip->iItem && gToolbarButtons[i].label) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx >= 0) {
                 auto& bi = gToolbarButtons[idx];
                 const char* accelStr = AppendAccelKeyToMenuStringTemp(nullptr, bi.cmdId);
                 TempStr s = (TempStr)trans::GetTranslation(bi.toolTip);
@@ -2888,13 +2894,16 @@ static HBITMAP BuildIconsBitmap(int dx, int dy, COLORREF fgCol, COLORREF bgCol) 
         bmih->biBitCount = bitsCount;
         bmih->biSizeImage = imgSize;
         bmih->biClrUsed = 0;
-        HANDLE hFile = INVALID_HANDLE_VALUE;
-        DWORD fl = PAGE_READWRITE;
-        HANDLE hMap = CreateFileMappingW(hFile, nullptr, fl, 0, imgSize, nullptr);
-        uint usage = DIB_RGB_COLORS;
-        hbmp = CreateDIBSection(nullptr, bmi, usage, (void**)&hbmpData, hMap, 0);
+        // No cross-process sharing is needed. Let GDI own the DIB storage;
+        // the previous unclosed mapping handle leaked on every cache miss.
+        hbmp = CreateDIBSection(nullptr, bmi, DIB_RGB_COLORS, (void**)&hbmpData, nullptr, 0);
     }
 
+    if (!hbmp || !hbmpData) {
+        if (hbmp) DeleteObject(hbmp);
+        fz_drop_context_windows(ctx);
+        return nullptr;
+    }
     for (int i = 0; i < nIcons; i++) {
         const char* svgData = GetToolbarRasterSvg((TbIcon)i, dx, dy, fgCol, bgCol);
         TempStr strokeCol = SerializeColorTemp(fgCol);

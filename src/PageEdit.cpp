@@ -186,6 +186,26 @@ Vec<int> PageEditSelectedOrCurrent(MainWindow* win, int pageNo) {
     return pages;
 }
 
+// Write a complete extraction before replacing the requested output. A failed
+// write must not truncate an existing PDF. The temporary file is on the same volume.
+bool PageEditWriteExtractedPages(const char* dest, const char* source, ByteSlice data) {
+    if (!data.size() || path::IsSame(dest, source) || path::IsSameFileIdentity(dest, source)) return false;
+    WCHAR staged[MAX_PATH]{};
+    if (!GetTempFileNameW(ToWStrTemp(path::GetDirTemp(dest)), L"spx", 0, staged)) return false;
+    AutoFreeStr stagedPath(str::Dup(ToUtf8Temp(staged)));
+    if (file::WriteFile(stagedPath, data) &&
+        !path::IsSame(dest, source) && !path::IsSameFileIdentity(dest, source) &&
+        MoveFileExW(staged, ToWStrTemp(dest), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        return true;
+    }
+    DeleteFileW(staged);
+    return false;
+}
+
+static bool IsPageEditMutation(int action) {
+    return action != PageEditActCopy && action != PageEditActCut && action != PageEditActExtract;
+}
+
 struct PageEditJob {
     HWND owner = nullptr;
     MainWindow* win = nullptr;
@@ -252,7 +272,8 @@ static void PageEditRefresh(MainWindow* win, DisplayModel* dm, WindowTab* tab, i
 }
 
 static void PageEditReportFailure(PageEditJob* job) {
-    const char* msg = _TRA("Unable to edit the selected pages.");
+    const char* msg = job->action == PageEditActExtract ? _TRA("Failed to extract pages from PDF file.")
+                                                        : _TRA("Unable to edit the selected pages.");
     if (job->action == PageEditActReplace) {
         switch (job->result) {
             case kPageReplaceNotAvailable:
@@ -305,7 +326,7 @@ static void PageEditFinished(PageEditJob* job) {
         return;
     }
     if (tab != job->win->CurrentTab()) {
-        if (job->ok && job->action != PageEditActCopy && job->action != PageEditActCut) {
+        if (job->ok && IsPageEditMutation(job->action)) {
             gRenderCache->FreeForDisplayModel(job->dm);
             job->dm->RefreshPageStructure(job->gotoPage);
             tab->askedToSaveAnnotations = false;
@@ -333,7 +354,7 @@ static void PageEditFinished(PageEditJob* job) {
         }
     }
 
-    if (job->ok && job->action != PageEditActCopy) {
+    if (job->ok && IsPageEditMutation(job->action)) {
         PageEditRefresh(job->win, job->dm, job->tab, job->gotoPage, true);
     }
 
@@ -359,8 +380,7 @@ static void PageEditWorker(PageEditJob* job) {
         }
     }
 #endif
-    if (job->action != PageEditActCopy && job->action != PageEditActCut &&
-        !gRenderCache->WaitForRenderingComplete(job->dm)) {
+    if (IsPageEditMutation(job->action) && !gRenderCache->WaitForRenderingComplete(job->dm)) {
         uitask::Post(MkFunc0<PageEditJob>(PageEditFinished, job), "PageEditFinished");
         return;
     }
@@ -387,6 +407,10 @@ static void PageEditWorker(PageEditJob* job) {
         case PageEditActCut:
             job->clipboard = EngineMupdfCopyPages(engine, job->pages);
             job->ok = job->clipboard.size() > 0;
+            break;
+        case PageEditActExtract:
+            job->clipboard = EngineMupdfCopyPages(engine, job->pages);
+            job->ok = PageEditWriteExtractedPages(job->path, engine->FilePath(), job->clipboard);
             break;
         case PageEditActDelete:
             job->ok = EngineMupdfEditPageOrder(engine, job->order, ByteSlice(), 0);
@@ -416,7 +440,7 @@ static void PageEditWorker(PageEditJob* job) {
 
 static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     if (!PageEditAvailable(win)) { delete job; return; }
-    bool mutates = job->action != PageEditActCopy && job->action != PageEditActCut;
+    bool mutates = IsPageEditMutation(job->action);
     WindowTab* tab = win->CurrentTab();
     if (mutates && (!PageEditValidate(win, true) || !PageEditConfirmSignature(win))) { delete job; return; }
     if (!IsMainWindowValid(win) || win->pageEditInProgress || win->CurrentTab() != tab) { delete job; return; }
@@ -455,7 +479,7 @@ static void StartPageEditJob(PageEditJob* job, MainWindow* win) {
     job->dm->pauseRendering = true;
     job->ownerEnabled = IsWindowEnabled(job->owner);
     EnableWindow(job->owner, FALSE);
-    if (job->action != PageEditActCopy) {
+    if (mutates) {
         EngineMupdfInvalidatePageStructurePreview(engine);
     }
     gRenderCache->CancelRendering(job->dm);
@@ -532,6 +556,20 @@ void PageEditReplace(MainWindow* win, Vec<int> targets, const char* path, Vec<in
     job->pages = targets;
     job->sourcePages = sourcePages;
     job->gotoPage = targets[0];
+    StartPageEditJob(job, win);
+}
+
+void PageEditExtract(MainWindow* win, Vec<int> pages, const char* path) {
+    if (!PageEditAvailable(win) || pages.IsEmpty() || str::IsEmpty(path)) return;
+    auto* engine = win->CurrentTab()->GetEngine();
+    if (path::IsSame(path, engine->FilePath()) || path::IsSameFileIdentity(path, engine->FilePath())) {
+        MessageBoxWarning(win->hwndFrame, _TRA("Choose a different file for extracted pages."), _TRA("Pages"));
+        return;
+    }
+    auto* job = new PageEditJob;
+    job->action = PageEditActExtract;
+    job->pages = pages;
+    job->path.Set(str::Dup(path));
     StartPageEditJob(job, win);
 }
 

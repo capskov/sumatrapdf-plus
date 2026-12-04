@@ -18064,15 +18064,12 @@ static void ClearPageRedo(EngineMupdf* e) {
 // page wrappers/display lists/text caches, or the store. Process private bytes
 // and GDI/handle counts are sampled externally and correlated by timestamp.
 static void LogPageEditMemStats(EngineMupdf* e, const char* tag) {
-    static int enabled = -1;
-    if (enabled == -1) {
+    static const bool enabled = [] {
         char buf[8]{};
         DWORD n = GetEnvironmentVariableA("SUMATRA_TEST_MEM_TRACE", buf, (DWORD)sizeof(buf));
-        enabled = (n > 0 && buf[0] == '1') ? 1 : 0;
-    }
-    if (!enabled) {
-        return;
-    }
+        return n > 0 && buf[0] == '1';
+    }();
+    if (!enabled) return;
     int nPages = e->pages.Size();
     int nDisplayList = 0;
     int nSearchStext = 0;
@@ -18201,6 +18198,8 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
     pdf_document* source = nullptr;
     pdf_graft_map* map = nullptr;
     bool nesting = false, committed = false, ok = false;
+    bool mutationStarted = false;
+    fz_var(mutationStarted);
     fz_var(before);
     fz_var(stream);
     fz_var(source);
@@ -18230,7 +18229,10 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         }
         pdf_begin_operation(ctx, e->pdfdoc, "Edit PDF pages");
         nesting = true;
-        RestorePageOrder(e, desired);
+        mutationStarted = true;
+        bool identity = order.Size() == before->pages.Size();
+        for (int i = 0; identity && i < order.Size(); i++) identity = order[i] == i + 1;
+        if (!identity) RestorePageOrder(e, desired);
         if (source) {
             map = pdf_new_graft_map(ctx, e->pdfdoc);
             int at = limitValue(insertAt, 0, desired.Size());
@@ -18264,7 +18266,7 @@ bool EngineMupdfEditPageOrder(EngineBase* engine, const Vec<int>& order, ByteSli
         committed = true;
     }
     fz_always(ctx) {
-        if (!committed && before) {
+        if (!committed && before && mutationStarted) {
             // Roll back a partial edit. Do not hide a failure of the rollback
             // itself: report it, then leave the document marked as changed.
             fz_try(ctx) {
@@ -18548,6 +18550,7 @@ int EngineMupdfReplacePages(EngineBase* engine, const Vec<int>& targetPages, Byt
 int EngineMupdfGetFilePageCount(EngineBase* engine, const char* path) {
     auto* e = AsEngineMupdf(engine);
     if (!e || !e->pdfdoc || str::IsEmpty(path)) return -1;
+    ScopedCritSec lock(&e->docLock);
     auto ctx = e->Ctx();
     fz_stream* stream = nullptr;
     pdf_document* doc = nullptr;
@@ -18656,7 +18659,9 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
     pdf_obj* resources = nullptr;
     fz_buffer* contents = nullptr;
     pdf_obj* page = nullptr;
-    int pageCount = pdf_count_pages(ctx, e->pdfdoc);
+    int pageCount = e->pageCount;
+    Vec<int> originalOrder;
+    for (int p = 1; p <= pageCount; p++) originalOrder.Append(p);
     at = limitValue(at, 0, pageCount);
     bool nesting = false, committed = false;
     fz_var(before);
@@ -18684,6 +18689,7 @@ bool EngineMupdfInsertBlankPages(EngineBase* engine, int at, int count) {
                 fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure after first blank page insert");
             }
         }
+        RemapPageLabels(e, originalOrder, count, at);
         if (PageEditFault("blank_before_commit")) {
             fz_throw(ctx, FZ_ERROR_GENERIC, "Injected failure before blank page commit");
         }

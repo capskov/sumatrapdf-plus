@@ -283,20 +283,14 @@ bool WriteCurrentLogToFile(const char* path) {
 }
 
 void StartupTraceMark(const char* label) {
-    static i64 start = 0;
-    static int enabled = -1;
-    if (enabled == -1) {
+    static const bool enabled = [] {
         char buf[8]{};
         DWORD n = GetEnvironmentVariableA("SUMATRA_TEST_STARTUP_TRACE", buf, (DWORD)sizeof(buf));
-        enabled = (n > 0 && buf[0] == '1') ? 1 : 0;
-    }
-    if (!enabled) {
-        return;
-    }
+        return n > 0 && buf[0] == '1';
+    }();
+    if (!enabled) return;
+    static const i64 start = (i64)GetTickCount64();
     i64 now = (i64)GetTickCount64();
-    if (start == 0) {
-        start = now;
-    }
     logfa("STARTUPTRACE %lld ms %s\n", (long long)(now - start), label);
 }
 

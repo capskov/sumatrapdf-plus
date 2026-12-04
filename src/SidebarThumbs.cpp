@@ -823,29 +823,13 @@ static void ThumbEditFinished(ThumbEditJob* job) {
     SetTimer(job->hwnd, kThumbRenderTimerId, 1, nullptr);
 }
 
-// Write a complete extraction before replacing the requested output. A failed
-// write must not truncate an existing PDF. The temporary file is on the same volume.
-static bool WriteExtractedPages(const char* dest, const char* source, ByteSlice data) {
-    if (!data.size() || path::IsSame(dest, source) || path::IsSameFileIdentity(dest, source)) return false;
-    WCHAR staged[MAX_PATH]{};
-    if (!GetTempFileNameW(ToWStrTemp(path::GetDirTemp(dest)), L"spx", 0, staged)) return false;
-    AutoFreeStr stagedPath(str::Dup(ToUtf8Temp(staged)));
-    if (file::WriteFile(stagedPath, data) &&
-        !path::IsSame(dest, source) && !path::IsSameFileIdentity(dest, source) &&
-        MoveFileExW(staged, ToWStrTemp(dest), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        return true;
-    }
-    DeleteFileW(staged);
-    return false;
-}
-
 static void ThumbEditWorker(ThumbEditJob* job) {
     if (job->action == ThumbCopy || job->action == ThumbCut) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
         job->ok = job->clipboard.size() > 0;
     } else if (job->action == ThumbExtract) {
         job->clipboard = EngineMupdfCopyPages(job->engine, job->selected);
-        job->ok = WriteExtractedPages(job->filePath, job->engine->FilePath(), job->clipboard);
+        job->ok = PageEditWriteExtractedPages(job->filePath, job->engine->FilePath(), job->clipboard);
     } else {
         if (job->action == ThumbInsertBefore || job->action == ThumbInsertAfter || job->action == ThumbPasteImage) {
             ByteSlice source = job->action == ThumbPasteImage ? job->clipboard : file::ReadFile(job->filePath);
@@ -1037,7 +1021,7 @@ static void ThumbContextMenu(SidebarThumbsWnd* t, LPARAM lp) {
     UINT enabled = MF_STRING | (editable ? 0 : MF_GRAYED);
     AppendMenuW(menu, enabled, ThumbCopy, _TRW("Copy pages\tCtrl+C"));
     AppendMenuW(menu, enabled, ThumbCut, _TRW("Cut pages\tCtrl+X"));
-    bool canPaste = editable && IsClipboardFormatAvailable(PageClipboardFormat());
+    bool canPaste = editable && PageEditHasPageClipboard();
     AppendMenuW(menu, MF_STRING | (canPaste ? 0 : MF_GRAYED), ThumbPasteBefore, _TRW("Paste pages before"));
     AppendMenuW(menu, MF_STRING | (canPaste ? 0 : MF_GRAYED), ThumbPasteAfter, _TRW("Paste pages after\tCtrl+V"));
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1105,7 +1089,7 @@ bool SidebarThumbsHandleKey(MSG& msg) {
                 action = ThumbCut;
                 break;
             case 'V':
-                action = IsClipboardFormatAvailable(PageClipboardFormat()) ? ThumbPasteAfter : ThumbPasteImage;
+                action = PageEditHasPageClipboard() ? ThumbPasteAfter : ThumbPasteImage;
                 break;
             case 'Z':
                 action = ThumbUndo;

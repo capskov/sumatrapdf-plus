@@ -1082,109 +1082,18 @@ struct PdfDeletePageDialog {
     char* srcPath = nullptr;
     bool isExtract = false;
     MainWindow* win = nullptr;
+    WindowTab* tab = nullptr;
+    EngineBase* engine = nullptr;
+    u32 pageVersion = 0;
     int pageCount = 0;
+    ~PdfDeletePageDialog() {
+        if (engine) engine->Release();
+    }
 };
 
-// Parse delete page ranges like "1,3-8,13-N" where N means last page.
-// Returns a sorted list of unique 1-based page numbers to delete.
-// Returns false if the syntax is invalid or any page is out of range.
-static bool ParseDeletePages(const char* s, int pageCount, Vec<int>& pagesToDelete) {
-    if (!s || !*s) {
-        return false;
-    }
-    StrVec parts;
-    Split(&parts, s, ",", true);
-    if (parts.Size() == 0) {
-        return false;
-    }
-    for (char* part : parts) {
-        str::TrimWSInPlace(part, str::TrimOpt::Both);
-        if (str::IsEmpty(part)) {
-            return false;
-        }
-        // check for range "A-B" where A/B can be a number or "N"
-        char* dash = (char*)str::FindChar(part, '-');
-        if (dash) {
-            *dash = 0;
-            char* startStr = part;
-            char* endStr = dash + 1;
-            str::TrimWSInPlace(startStr, str::TrimOpt::Both);
-            str::TrimWSInPlace(endStr, str::TrimOpt::Both);
-            if (str::IsEmpty(startStr)) {
-                return false;
-            }
-            // "8-" means "8-N" (from page 8 to the last page)
-            bool endIsEmpty = str::IsEmpty(endStr);
-            int start, end;
-            if (str::EqI(startStr, "N")) {
-                start = pageCount;
-            } else {
-                start = str::Parse(startStr, "%d%$", &start) ? start : -1;
-            }
-            if (endIsEmpty || str::EqI(endStr, "N")) {
-                end = pageCount;
-            } else {
-                end = str::Parse(endStr, "%d%$", &end) ? end : -1;
-            }
-            if (start < 1 || start > pageCount || end < 1 || end > pageCount || start > end) {
-                return false;
-            }
-            for (int i = start; i <= end; i++) {
-                pagesToDelete.Append(i);
-            }
-        } else {
-            // single page
-            int page;
-            if (str::EqI(part, "N")) {
-                page = pageCount;
-            } else {
-                page = str::Parse(part, "%d%$", &page) ? page : -1;
-            }
-            if (page < 1 || page > pageCount) {
-                return false;
-            }
-            pagesToDelete.Append(page);
-        }
-    }
-    if (pagesToDelete.Size() == 0) {
-        return false;
-    }
-    // sort and deduplicate
-    pagesToDelete.SortTyped([](const int* a, const int* b) -> int { return *a - *b; });
-    int prev = -1;
-    Vec<int> unique;
-    for (int p : pagesToDelete) {
-        if (p != prev) {
-            unique.Append(p);
-            prev = p;
-        }
-    }
-    pagesToDelete = unique;
-    return true;
-}
-
-// Format a sorted list of page numbers as a compact range string (e.g. "1-3,5,7-10").
-static TempStr FormatPageRange(const Vec<int>& pages) {
-    StrBuilder s;
-    int i = 0;
-    int n = pages.Size();
-    while (i < n) {
-        int start = pages[i];
-        int end = start;
-        while (i + 1 < n && pages[i + 1] == end + 1) {
-            end = pages[++i];
-        }
-        if (s.Size() > 0) {
-            s.AppendChar(',');
-        }
-        if (start == end) {
-            s.AppendFmt("%d", start);
-        } else {
-            s.AppendFmt("%d-%d", start, end);
-        }
-        i++;
-    }
-    return str::DupTemp(s.Get());
+// All page-range dialogs share one parser.
+static bool ParseDeletePages(const char* s, int pageCount, Vec<int>& pages) {
+    return ParsePdfPageList(s, pageCount, pages);
 }
 
 static void PdfDeletePageUpdateButton(PdfDeletePageDialog* dlg) {
@@ -1218,6 +1127,13 @@ static void PdfDeletePageOnBrowse(PdfDeletePageDialog* dlg) {
 }
 
 static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
+    if (!IsMainWindowValid(dlg->win) || dlg->win->CurrentTab() != dlg->tab ||
+        dlg->tab->GetEngine() != dlg->engine ||
+        EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) {
+        MessageBoxWarning(dlg->hwnd, "文档或页面状态已改变，请重新打开此操作。", _TRA("Pages"));
+        DestroyWindow(dlg->hwnd);
+        return;
+    }
     char pages[256]{};
     GetWindowTextA(dlg->hwndPagesEdit, pages, dimof(pages) - 1);
 
@@ -1238,37 +1154,24 @@ static void PdfDeletePageDoIt(PdfDeletePageDialog* dlg) {
         return;
     }
 
-    char destPath[MAX_PATH + 1]{};
-    GetWindowTextA(dlg->hwndDestEdit, destPath, MAX_PATH);
-    if (str::IsEmpty(destPath)) {
+    WCHAR destPath[MAX_PATH + 1]{};
+    GetWindowTextW(dlg->hwndDestEdit, destPath, dimof(destPath));
+    if (!destPath[0]) return;
+    AutoFreeStr dest(str::Dup(ToUtf8Temp(destPath)));
+    if (path::IsSame(dest, dlg->srcPath) || path::IsSameFileIdentity(dest, dlg->srcPath)) {
+        MessageBoxWarning(dlg->hwnd, _TRA("Choose a different file for extracted pages."), _TRA("Pages"));
         return;
     }
+    // A typed destination bypasses the file browser's overwrite prompt.
+    if (file::Exists(dest) &&
+        AppMessageBoxW(dlg->hwnd, L"目标文件已存在，是否替换？", L"提取页面",
+                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    MainWindow* win = dlg->win;
+    if (!IsMainWindowValid(win) || win->CurrentTab() != dlg->tab || dlg->tab->GetEngine() != dlg->engine ||
+        EngineMupdfPageStructureVersion(dlg->engine) != dlg->pageVersion) return;
+    DestroyWindow(dlg->hwnd);
+    PageEditExtract(win, parsedPages, dest);
 
-    TempStr pageRange = FormatPageRange(parsedPages);
-
-    const char* op = "extract";
-    logf("PdfDeletePageDoIt: %s pages '%s' from '%s' to '%s', range for pdfclean: %s\n", op, pages, dlg->srcPath,
-         destPath, pageRange);
-
-    // equivalent of: clean input.pdf output.pdf <page-range>
-    char* argv[] = {(char*)"clean", dlg->srcPath, destPath, pageRange};
-    int argc = 4;
-
-    fz_set_optind(0);
-    int res = pdfclean_main(argc, argv);
-    if (res == 0) {
-        logf("PdfDeletePageDoIt: %s pages successfully\n", op);
-        MainWindow* win = dlg->win;
-        TempStr path = str::DupTemp(destPath);
-        DestroyWindow(dlg->hwnd);
-        LoadArgs args(path, win);
-        StartLoadDocument(&args);
-    } else {
-        logf("PdfDeletePageDoIt: pdfclean_main failed with %d for %s\n", res, op);
-        const char* msg = "Failed to extract pages from PDF file.";
-        const char* title = _TRA("Extract Pages From PDF");
-        MessageBoxWarning(dlg->hwnd, msg, title);
-    }
 }
 
 static LRESULT CALLBACK PdfDeletePageDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1361,6 +1264,10 @@ static void ShowPdfPageRangeDialog(MainWindow* win, bool isExtract, int initialP
     PdfDeletePageDialog* dlg = new PdfDeletePageDialog();
     dlg->srcPath = str::Dup(tab->filePath);
     dlg->win = win;
+    dlg->tab = tab;
+    dlg->engine = tab->GetEngine();
+    dlg->engine->AddRef();
+    dlg->pageVersion = EngineMupdfPageStructureVersion(dlg->engine);
     dlg->dpi = DpiGet(win->hwndFrame);
     if (dlg->dpi < 72) {
         dlg->dpi = 96;

@@ -43,12 +43,11 @@ static DWORD WINAPI RenderCacheThread(LPVOID data);
 // render duration, not just renders slower than 100 ms. Used by the engineering
 // performance report; harmless when the variable is absent.
 static bool ShouldLogAllRenders() {
-    static int state = -1;
-    if (state < 0) {
+    static const bool enabled = [] {
         char value[8]{};
-        state = GetEnvironmentVariableA("SUMATRA_TEST_LOG_RENDER", value, dimof(value)) > 0 ? 1 : 0;
-    }
-    return state == 1;
+        return GetEnvironmentVariableA("SUMATRA_TEST_LOG_RENDER", value, dimof(value)) > 0;
+    }();
+    return enabled;
 }
 
 static bool FixedPageUiUsesCustomRenderColors() {
@@ -1176,9 +1175,8 @@ static DWORD WINAPI RenderCacheThread(LPVOID data) {
         req.errorCode = bmp ? 0 : 1;
 
         if (bmp) {
-            static bool firstRenderDone = false;
-            if (!firstRenderDone) {
-                firstRenderDone = true;
+            static volatile LONG firstRenderDone = 0;
+            if (InterlockedCompareExchange(&firstRenderDone, 1, 0) == 0) {
                 StartupTraceMark("first-render-done");
             }
             if (req.abort || req.darkModeEpoch != cache->darkModeEpoch) {
